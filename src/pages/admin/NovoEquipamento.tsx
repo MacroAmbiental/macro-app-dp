@@ -4,6 +4,7 @@ import { db } from '../../firebaseConfig';
 import { collection, addDoc, getDocs, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { FaSave, FaTruck, FaEdit, FaTrash, FaClipboardList } from 'react-icons/fa';
 import Swal from 'sweetalert2';
+import { usePermissionMode } from '../../hooks/usePermissionMode';
 
 interface EquipamentoForm {
     categoria: "leve" | "pesado";
@@ -22,6 +23,7 @@ interface Equipamento extends EquipamentoForm {
 }
 
 const NovoEquipamento: React.FC = () => {
+    const { canEdit, isViewOnly } = usePermissionMode('equipamentos');
 
     // FORM PRINCIPAL
     const {
@@ -94,6 +96,11 @@ const NovoEquipamento: React.FC = () => {
 
     // SALVAR NOVO
     const salvarEquipamento = async (data: EquipamentoForm) => {
+        if (!canEdit) {
+            Swal.fire('Acesso somente leitura', 'Você não pode salvar alterações nesta tela.', 'info');
+            return;
+        }
+
         try {
             await addDoc(collection(db, "equipamentos"), {
                 ...data,
@@ -113,6 +120,11 @@ const NovoEquipamento: React.FC = () => {
 
     // SALVAR EDIÇÃO
     const salvarEdicao = async (data: EquipamentoForm) => {
+        if (!canEdit) {
+            Swal.fire('Acesso somente leitura', 'Você não pode salvar alterações nesta tela.', 'info');
+            return;
+        }
+
         if (!editandoId) return;
 
         try {
@@ -131,6 +143,8 @@ const NovoEquipamento: React.FC = () => {
 
     // ABRIR MODAL
     const editar = (eq: Equipamento) => {
+        if (!canEdit) return;
+
         setEditandoId(eq.id);
         setValueEdit("categoria", eq.categoria);
         setValueEdit("nome", eq.nome);
@@ -146,6 +160,11 @@ const NovoEquipamento: React.FC = () => {
 
     // EXCLUIR
     const excluir = async (id: string) => {
+        if (!canEdit) {
+            Swal.fire('Acesso somente leitura', 'Você não pode excluir registros nesta tela.', 'info');
+            return;
+        }
+
         const confirm = await Swal.fire({
             title: "Excluir equipamento?",
             text: "Essa ação não pode ser desfeita.",
@@ -165,6 +184,11 @@ const NovoEquipamento: React.FC = () => {
     // 📌 IMPORTAÇÃO CSV (ANSI + UTF-8) + PRÉVIA
     // ============================================================
     const importarCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (!canEdit) {
+            Swal.fire('Acesso somente leitura', 'Você não pode importar dados nesta tela.', 'info');
+            return;
+        }
+
         const file = e.target.files?.[0];
         if (!file) return;
 
@@ -222,6 +246,11 @@ const NovoEquipamento: React.FC = () => {
     };
     // CONFIRMAR IMPORTAÇÃO
     const confirmarImportacao = async () => {
+        if (!canEdit) {
+            Swal.fire('Acesso somente leitura', 'Você não pode confirmar importações nesta tela.', 'info');
+            return;
+        }
+
         if (!previewCSV) return;
 
         let totalNovos = 0;
@@ -275,10 +304,17 @@ const NovoEquipamento: React.FC = () => {
                     <FaTruck className="me-2" /> Cadastrar Equipamento / Veículo
                 </h2>
 
+                {isViewOnly && (
+                    <div className="alert alert-warning">
+                        Modo visualizador ativo: você pode consultar os dados, mas não pode alterar ou salvar.
+                    </div>
+                )}
+
                 <div className="mb-3">
                     <button
                         className="btn btn-secondary me-2"
                         onClick={() => document.getElementById("csvEquipamentos")?.click()}
+                        disabled={!canEdit}
                     >
                         Importar CSV
                     </button>
@@ -289,10 +325,12 @@ const NovoEquipamento: React.FC = () => {
                         accept=".csv"
                         style={{ display: "none" }}
                         onChange={importarCSV}
+                        disabled={!canEdit}
                     />
                 </div>
 
                 <form onSubmit={handleSubmit(salvarEquipamento)}>
+                    <fieldset disabled={!canEdit}>
 
 
                     <div className="mb-3">
@@ -369,6 +407,8 @@ const NovoEquipamento: React.FC = () => {
                         </button>
                     </div>
 
+                    </fieldset>
+
                 </form>
             </div>
 
@@ -421,6 +461,7 @@ const NovoEquipamento: React.FC = () => {
                             <button
                                 className="btn btn-sm btn-outline-primary me-2"
                                 onClick={() => editar(eq)}
+                                disabled={!canEdit}
                             >
                                 <FaEdit />
                             </button>
@@ -428,6 +469,7 @@ const NovoEquipamento: React.FC = () => {
                             <button
                                 className="btn btn-sm btn-outline-danger"
                                 onClick={() => excluir(eq.id)}
+                                disabled={!canEdit}
                             >
                                 <FaTrash />
                             </button>
@@ -477,6 +519,7 @@ const NovoEquipamento: React.FC = () => {
 
                         <div className="modal-body p-3">
                             <form onSubmit={handleSubmitEdit(salvarEdicao)}>
+                                <fieldset disabled={!canEdit}>
                                 <div className="mb-3">
                                     <label className="form-label fw-bold">Categoria Veículo</label>
                                     <select {...registerEdit("categoria")} className="form-select">
@@ -526,6 +569,7 @@ const NovoEquipamento: React.FC = () => {
                                 </div>
 
                                 <button className="btn btn-primary w-100">Salvar Alterações</button>
+                                </fieldset>
                             </form>
 
                         </div>
@@ -598,6 +642,7 @@ const NovoEquipamento: React.FC = () => {
                             <button
                                 className="btn btn-success"
                                 onClick={confirmarImportacao}
+                                disabled={!canEdit}
                             >
                                 Confirmar Importação
                             </button>

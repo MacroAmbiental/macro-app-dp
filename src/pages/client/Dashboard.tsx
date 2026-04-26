@@ -9,10 +9,11 @@ import {
   FaUsers,
 } from 'react-icons/fa';
 import Swal from 'sweetalert2';
+import { useAccessCatalog } from '../../contexts/AccessCatalogContext';
 import { useUser } from '../../contexts/UserContext';
 import {
+  getAccessLabel,
   getDashboardScreens,
-  getRoleLabel,
 } from '../../config/accessControl';
 import { colorAzul, colorBranco } from '../../values/colors';
 
@@ -27,6 +28,7 @@ const iconMap = {
 };
 
 const Dashboard = () => {
+  const { screens } = useAccessCatalog();
   const { user, logout } = useUser();
   const navigate = useNavigate();
 
@@ -50,12 +52,10 @@ const Dashboard = () => {
   const menuOptions = getDashboardScreens(
     user?.permissions ?? [],
     'private',
-    user?.role
+    user?.role,
+    screens
   );
-  const tituloPainel =
-    user?.role === 'departamento_pessoal'
-      ? 'Painel do Departamento Pessoal'
-      : 'Painel Administrativo';
+  const tituloPainel = getAccessLabel(user?.permissions ?? [], screens);
 
   return (
     <div
@@ -76,7 +76,7 @@ const Dashboard = () => {
           marginBottom: '10px',
         }}
       >
-        Bem-vindo, {user?.displayName || getRoleLabel(user?.role)}!
+        Bem-vindo, {user?.displayName || 'usuario'}!
       </h1>
 
       <p style={{ margin: 0, fontSize: '16px', color: '#555' }}>
@@ -84,7 +84,7 @@ const Dashboard = () => {
       </p>
 
       <p style={{ marginTop: '5px', fontSize: '16px', color: '#555' }}>
-        <strong>Perfil:</strong> {getRoleLabel(user?.role)}
+        <strong>Acesso:</strong> {getAccessLabel(user?.permissions ?? [], screens)}
       </p>
 
       <p style={{ marginTop: '5px', fontSize: '16px', color: '#555' }}>

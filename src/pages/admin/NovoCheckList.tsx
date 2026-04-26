@@ -9,8 +9,10 @@ import { Legenda } from "../../types/legendaTypes";
 import { db } from "../../firebaseConfig";
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from "firebase/firestore";
 import { FaEdit, FaTrash, FaFileImport } from "react-icons/fa";
+import { usePermissionMode } from "../../hooks/usePermissionMode";
 
 const NovoCheckList: React.FC = () => {
+  const { canEdit, isViewOnly } = usePermissionMode("novo_checklist");
   const { legendas, adicionar } = useLegendas();
 
   const [checklists, setChecklists] = useState<(ChecklistForm & { id: string })[]>([]);
@@ -69,6 +71,11 @@ const NovoCheckList: React.FC = () => {
   };
 
   const importarCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canEdit) {
+      Swal.fire("Acesso somente leitura", "Você não pode importar dados nesta tela.", "info");
+      return;
+    }
+
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -177,6 +184,11 @@ const NovoCheckList: React.FC = () => {
 
 
   const salvarNovo = async (data: ChecklistForm) => {
+    if (!canEdit) {
+      Swal.fire("Acesso somente leitura", "Você não pode salvar alterações nesta tela.", "info");
+      return;
+    }
+
     if (data.campos.length === 0) {
       Swal.fire("Atenção", "Adicione pelo menos um campo.", "warning");
       return;
@@ -216,6 +228,11 @@ const NovoCheckList: React.FC = () => {
   };
 
   const salvarEdicao = async (data: ChecklistForm) => {
+    if (!canEdit) {
+      Swal.fire("Acesso somente leitura", "Você não pode salvar alterações nesta tela.", "info");
+      return;
+    }
+
     if (!editandoId) return;
 
     try {
@@ -248,12 +265,19 @@ const NovoCheckList: React.FC = () => {
   };
 
   const editarChecklist = (cl: ChecklistForm & { id: string }) => {
+    if (!canEdit) return;
+
     const normalizado = normalizarChecklist(cl);
     reset(normalizado);
     setEditandoId(cl.id);
   };
 
   const excluirChecklist = async (id: string) => {
+    if (!canEdit) {
+      Swal.fire("Acesso somente leitura", "Você não pode excluir registros nesta tela.", "info");
+      return;
+    }
+
     const confirm = await Swal.fire({
       title: "Excluir checklist?",
       text: "Essa ação não pode ser desfeita.",
@@ -269,12 +293,23 @@ const NovoCheckList: React.FC = () => {
     carregarChecklists();
   };
   const salvarLegendaInline = async (data: Omit<Legenda, "id">) => {
+    if (!canEdit) {
+      Swal.fire("Acesso somente leitura", "Você não pode salvar alterações nesta tela.", "info");
+      return;
+    }
+
     await adicionar(data);
   };
 
   return (
     <div className="container mt-4 mb-5">
       <div className="card shadow p-4">
+
+        {isViewOnly && (
+          <div className="alert alert-warning">
+            Modo visualizador ativo: você pode consultar os dados, mas não pode alterar ou salvar.
+          </div>
+        )}
 
         <div className="d-flex justify-content-between align-items-center">
           <h2 className="text-primary mb-3">
@@ -284,6 +319,7 @@ const NovoCheckList: React.FC = () => {
           <button
             className="btn btn-outline-secondary"
             onClick={() => inputCSVRef.current?.click()}
+            disabled={!canEdit}
           >
             <FaFileImport className="me-2" />
             Importar CSV
@@ -295,10 +331,12 @@ const NovoCheckList: React.FC = () => {
             ref={inputCSVRef}
             style={{ display: "none" }}
             onChange={importarCSV}
+            disabled={!canEdit}
           />
         </div>
 
         <form onSubmit={handleSubmit(editandoId ? salvarEdicao : salvarNovo)}>
+          <fieldset disabled={!canEdit}>
 
           <label className="form-label fw-bold">Nome do Checklist</label>
           <input
@@ -368,6 +406,7 @@ const NovoCheckList: React.FC = () => {
               {editandoId ? "Salvar alterações" : "Salvar Checklist"}
             </button>
           </div>
+          </fieldset>
 
         </form>
 
@@ -402,6 +441,7 @@ const NovoCheckList: React.FC = () => {
               <button
                 className="btn btn-sm btn-outline-primary me-2"
                 onClick={() => editarChecklist(cl)}
+                disabled={!canEdit}
               >
                 <FaEdit />
               </button>
@@ -409,6 +449,7 @@ const NovoCheckList: React.FC = () => {
               <button
                 className="btn btn-sm btn-outline-danger"
                 onClick={() => excluirChecklist(cl.id)}
+                disabled={!canEdit}
               >
                 <FaTrash />
               </button>

@@ -4,6 +4,7 @@ import { FaSignOutAlt } from 'react-icons/fa';
 import { FiCalendar, FiClock, FiHome } from 'react-icons/fi';
 import Swal from 'sweetalert2';
 import { appConfig, appTheme, layoutTokens } from '../config/appConfig';
+import { useAccessCatalog } from '../contexts/AccessCatalogContext';
 import { useUser } from '../contexts/UserContext';
 import { getSidebarScreens } from '../config/accessControl';
 
@@ -22,6 +23,7 @@ const PublicSidebar: React.FC<PublicSidebarProps> = ({ isOpen, onClose }) => {
   const [viewportHeight, setViewportHeight] = useState(window.innerHeight);
   const location = useLocation();
   const navigate = useNavigate();
+  const { screens } = useAccessCatalog();
   const { logout, user } = useUser();
 
   useEffect(() => {
@@ -83,7 +85,7 @@ const PublicSidebar: React.FC<PublicSidebarProps> = ({ isOpen, onClose }) => {
     overflow: 'hidden',
   };
 
-  const sidebarScreens = getSidebarScreens(user?.permissions ?? [], 'public');
+  const sidebarScreens = getSidebarScreens(user?.permissions ?? [], 'public', undefined, screens);
 
   return (
     <aside style={publicSidebarStyle}>

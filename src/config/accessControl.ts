@@ -4,10 +4,18 @@ export type UserRole =
   | 'motorista'
   | 'cliente';
 
+export type PermissionPresetRole =
+  | 'admin'
+  | 'manager'
+  | 'editor'
+  | 'operator'
+  | 'viewer';
+
 export type AppPermission =
   | 'dashboard_privado'
   | 'empresas'
   | 'funcionarios'
+  | 'permissoes'
   | 'equipamentos'
   | 'funcoes'
   | 'setores'
@@ -21,15 +29,31 @@ export type AppPermission =
 
 export type AppArea = 'private' | 'public';
 
+export type AppIcon =
+  | 'home'
+  | 'building'
+  | 'users'
+  | 'truck'
+  | 'settings'
+  | 'checklist'
+  | 'clipboard';
+
 export interface AppScreen {
   permission: AppPermission;
   label: string;
   path: string;
-  icon: 'home' | 'building' | 'users' | 'truck' | 'settings' | 'checklist' | 'clipboard';
+  icon: AppIcon;
   area: AppArea;
   showInSidebar: boolean;
   showInDashboard: boolean;
   hiddenForRoles?: UserRole[];
+}
+
+export interface PermissionPresetConfig {
+  role: PermissionPresetRole;
+  label: string;
+  description: string;
+  permissions: AppPermission[];
 }
 
 export const ROLE_LABELS: Record<UserRole, string> = {
@@ -53,7 +77,7 @@ const LEGACY_ROLE_ALIASES: Record<string, UserRole> = {
   cliente: 'cliente',
 };
 
-export const APP_SCREENS: AppScreen[] = [
+export const DEFAULT_APP_SCREENS: AppScreen[] = [
   {
     permission: 'dashboard_privado',
     label: 'Menu',
@@ -74,12 +98,21 @@ export const APP_SCREENS: AppScreen[] = [
   },
   {
     permission: 'funcionarios',
-    label: 'Funcionários',
+    label: 'Funcionarios',
     path: '/admin/funcionarios',
     icon: 'users',
     area: 'private',
     showInSidebar: true,
     showInDashboard: true,
+  },
+  {
+    permission: 'permissoes',
+    label: 'Permissoes',
+    path: '/admin/permissoes',
+    icon: 'settings',
+    area: 'private',
+    showInSidebar: true,
+    showInDashboard: false,
   },
   {
     permission: 'equipamentos',
@@ -92,7 +125,7 @@ export const APP_SCREENS: AppScreen[] = [
   },
   {
     permission: 'funcoes',
-    label: 'Funções',
+    label: 'Funções e Cargos',
     path: '/admin/funcoes',
     icon: 'settings',
     area: 'private',
@@ -164,7 +197,7 @@ export const APP_SCREENS: AppScreen[] = [
   },
   {
     permission: 'historico_checklist',
-    label: 'Histórico de Checklist',
+    label: 'Historico de Checklist',
     path: '/historico-checklist',
     icon: 'checklist',
     area: 'public',
@@ -173,11 +206,88 @@ export const APP_SCREENS: AppScreen[] = [
   },
 ];
 
+export const DEFAULT_PERMISSION_PRESET_CONFIGS: PermissionPresetConfig[] = [
+  {
+    role: 'admin',
+    label: 'Administrador',
+    description:
+      'Tem controle total do sistema, incluindo cadastros, permissoes e rotinas operacionais.',
+    permissions: DEFAULT_APP_SCREENS.map((screen) => screen.permission),
+  },
+  {
+    role: 'manager',
+    label: 'Gerente',
+    description:
+      'Acompanha a gestao e pode administrar areas importantes do sistema no dia a dia.',
+    permissions: [
+      'dashboard_privado',
+      'empresas',
+      'funcionarios',
+      'equipamentos',
+      'funcoes',
+      'setores',
+      'novo_checklist',
+      'relacionar_checklist',
+      'legendas',
+      'respostas_checklist',
+    ],
+  },
+  {
+    role: 'editor',
+    label: 'Editor',
+    description:
+      'Pode criar e editar informacoes, cadastros e configuracoes liberadas para a operacao.',
+    permissions: [
+      'dashboard_privado',
+      'equipamentos',
+      'novo_checklist',
+      'relacionar_checklist',
+      'legendas',
+    ],
+  },
+  {
+    role: 'operator',
+    label: 'Operador',
+    description:
+      'Usa as funcoes operacionais do dia a dia para executar tarefas e lancar informacoes.',
+    permissions: [
+      'dashboard_publico',
+      'lancar_checklist',
+      'historico_checklist',
+    ],
+  },
+  {
+    role: 'viewer',
+    label: 'Visualizador',
+    description:
+      'Pode consultar dados e resultados do sistema, sem permissao para alterar informacoes.',
+    permissions: ['dashboard_privado', 'respostas_checklist'],
+  },
+];
+
+export const PERMISSION_PRESET_LABELS: Record<PermissionPresetRole, string> =
+  Object.fromEntries(
+    DEFAULT_PERMISSION_PRESET_CONFIGS.map((preset) => [preset.role, preset.label])
+  ) as Record<PermissionPresetRole, string>;
+
+export const PERMISSION_PRESET_DESCRIPTIONS: Record<PermissionPresetRole, string> =
+  Object.fromEntries(
+    DEFAULT_PERMISSION_PRESET_CONFIGS.map((preset) => [preset.role, preset.description])
+  ) as Record<PermissionPresetRole, string>;
+
+export const DEFAULT_PERMISSION_PRESET_PERMISSIONS: Record<
+  PermissionPresetRole,
+  AppPermission[]
+> = Object.fromEntries(
+  DEFAULT_PERMISSION_PRESET_CONFIGS.map((preset) => [preset.role, preset.permissions])
+) as Record<PermissionPresetRole, AppPermission[]>;
+
 export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, AppPermission[]> = {
   departamento_pessoal: [
     'dashboard_privado',
     'empresas',
     'funcionarios',
+    'permissoes',
     'equipamentos',
     'funcoes',
     'setores',
@@ -208,6 +318,19 @@ const REQUIRED_ROLE_PERMISSIONS: Record<UserRole, AppPermission[]> = {
   cliente: ['dashboard_publico'],
 };
 
+const getPresetPermissionsMap = (
+  presetConfigs: PermissionPresetConfig[] = DEFAULT_PERMISSION_PRESET_CONFIGS
+) =>
+  Object.fromEntries(
+    presetConfigs.map((preset) => [preset.role, preset.permissions])
+  ) as Record<PermissionPresetRole, AppPermission[]>;
+
+export const isAppPermission = (
+  permission: string,
+  screens: AppScreen[] = DEFAULT_APP_SCREENS
+): permission is AppPermission =>
+  screens.some((screen) => screen.permission === permission);
+
 export const normalizeUserRole = (value?: string | null): UserRole => {
   if (!value) return DEFAULT_BASE_ROLE;
 
@@ -217,7 +340,8 @@ export const normalizeUserRole = (value?: string | null): UserRole => {
 
 export const resolvePermissions = (
   role: UserRole,
-  customPermissions?: string[] | null
+  customPermissions?: string[] | null,
+  screens: AppScreen[] = DEFAULT_APP_SCREENS
 ): AppPermission[] => {
   const basePermissions = DEFAULT_ROLE_PERMISSIONS[role] ?? [];
 
@@ -226,8 +350,7 @@ export const resolvePermissions = (
   }
 
   const normalizedPermissions = (customPermissions ?? []).filter(
-    (permission): permission is AppPermission =>
-      APP_SCREENS.some((screen) => screen.permission === permission)
+    (permission): permission is AppPermission => isAppPermission(permission, screens)
   );
 
   return Array.from(
@@ -235,20 +358,71 @@ export const resolvePermissions = (
   );
 };
 
+export const resolvePermissionPresetPermissions = (
+  presetRole: PermissionPresetRole,
+  customPermissions?: string[] | null,
+  screens: AppScreen[] = DEFAULT_APP_SCREENS,
+  presetConfigs: PermissionPresetConfig[] = DEFAULT_PERMISSION_PRESET_CONFIGS
+): AppPermission[] => {
+  const presetPermissionsMap = getPresetPermissionsMap(presetConfigs);
+  const basePermissions = presetPermissionsMap[presetRole] ?? [];
+  const sourcePermissions =
+    customPermissions == null
+      ? basePermissions
+      : customPermissions.filter((permission): permission is AppPermission =>
+          isAppPermission(permission, screens)
+        );
+
+  const hasPrivateScreen = sourcePermissions.some(
+    (permission) => getAppScreenByPermission(permission, screens)?.area === 'private'
+  );
+  const hasPublicScreen = sourcePermissions.some(
+    (permission) => getAppScreenByPermission(permission, screens)?.area === 'public'
+  );
+
+  return Array.from(
+    new Set([
+      ...(hasPrivateScreen ? (['dashboard_privado'] as AppPermission[]) : []),
+      ...(hasPublicScreen ? (['dashboard_publico'] as AppPermission[]) : []),
+      ...sourcePermissions,
+    ])
+  );
+};
+
 export const getRoleLabel = (role?: string | null): string =>
   ROLE_LABELS[normalizeUserRole(role)] ?? 'Departamento pessoal';
 
+export const getAccessLabel = (
+  permissions: AppPermission[],
+  screens: AppScreen[] = DEFAULT_APP_SCREENS
+): string => {
+  const hasPrivateAccess = permissions.some(
+    (permission) => getAppScreenByPermission(permission, screens)?.area === 'private'
+  );
+  const hasPublicAccess = permissions.some(
+    (permission) => getAppScreenByPermission(permission, screens)?.area === 'public'
+  );
+
+  if (hasPrivateAccess && hasPublicAccess) return 'Acesso administrativo e operacional';
+  if (hasPrivateAccess) return 'Acesso administrativo';
+  if (hasPublicAccess) return 'Acesso operacional';
+
+  return 'Sem permissoes vinculadas';
+};
+
 export const getAppScreenByPermission = (
-  permission: AppPermission
+  permission: AppPermission,
+  screens: AppScreen[] = DEFAULT_APP_SCREENS
 ): AppScreen | undefined =>
-  APP_SCREENS.find((screen) => screen.permission === permission);
+  screens.find((screen) => screen.permission === permission);
 
 export const getSidebarScreens = (
   permissions: AppPermission[],
   area: AppArea,
-  role?: UserRole
+  role?: UserRole,
+  screens: AppScreen[] = DEFAULT_APP_SCREENS
 ): AppScreen[] =>
-  APP_SCREENS.filter(
+  screens.filter(
     (screen) =>
       screen.area === area &&
       screen.showInSidebar &&
@@ -259,9 +433,10 @@ export const getSidebarScreens = (
 export const getDashboardScreens = (
   permissions: AppPermission[],
   area: AppArea,
-  role?: UserRole
+  role?: UserRole,
+  screens: AppScreen[] = DEFAULT_APP_SCREENS
 ): AppScreen[] =>
-  APP_SCREENS.filter(
+  screens.filter(
     (screen) =>
       screen.area === area &&
       screen.showInDashboard &&
@@ -269,14 +444,17 @@ export const getDashboardScreens = (
       !(role && screen.hiddenForRoles?.includes(role))
   );
 
-export const getDefaultRoute = (permissions: AppPermission[]): string => {
+export const getDefaultRoute = (
+  permissions: AppPermission[],
+  screens: AppScreen[] = DEFAULT_APP_SCREENS
+): string => {
   const privateHome = permissions.includes('dashboard_privado')
-    ? '/dashboard'
+    ? getAppScreenByPermission('dashboard_privado', screens)?.path ?? '/dashboard'
     : null;
 
   if (privateHome) return privateHome;
 
-  const firstPublicScreen = APP_SCREENS.find(
+  const firstPublicScreen = screens.find(
     (screen) =>
       screen.area === 'public' && permissions.includes(screen.permission)
   );

@@ -1,8 +1,12 @@
 export const firestoreCollections = {
+  acessoPerfisPadrao: 'acesso_perfis_padrao',
+  acessoTelas: 'acesso_telas',
+  cargos: 'cargos',
   clientes: 'clientes',
   empresas: 'empresas',
   funcionarios: 'funcionarios',
   funcoes: 'funcoes',
+  permissoesAcesso: 'permissoes_acesso',
   listaSolicitacoes: 'lista_solicitacoes',
   solicitacoes: 'solicitacoes',
   servicos: 'servicos',

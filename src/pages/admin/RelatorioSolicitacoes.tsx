@@ -12,6 +12,7 @@ import {
 } from "firebase/firestore";
 import { FaChevronDown, FaChevronUp } from "react-icons/fa";
 import { db } from "../../firebaseConfig";
+import { usePermissionMode } from "../../hooks/usePermissionMode";
 
 // Chart.js
 import { Bar } from "react-chartjs-2";
@@ -20,6 +21,7 @@ Chart.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend);
 
 // Componente principal de relatório de solicitações
 const RelatorioSolicitacoes: React.FC = () => {
+    const { canEdit, isViewOnly } = usePermissionMode("respostas_checklist");
     // Estados principais
     const [usuarios, setUsuarios] = useState<{ id: string; nome: string; email: string }[]>([]);
     const [solicitacoes, setSolicitacoes] = useState<{ [key: string]: any[] }>({});
@@ -135,6 +137,11 @@ const RelatorioSolicitacoes: React.FC = () => {
 
     // Função para confirmar a finalização de uma solicitação
     const confirmarFinalizacao = (usuarioId: string, solicitacaoId: string) => {
+        if (!canEdit) {
+            Swal.fire("Acesso somente leitura", "Você não pode finalizar chamados nesta tela.", "info");
+            return;
+        }
+
         Swal.fire({
             title: "Tem certeza?",
             text: "Você deseja marcar este chamado como finalizado?",
@@ -154,6 +161,8 @@ const RelatorioSolicitacoes: React.FC = () => {
 
     // Função para atualizar a situação de uma solicitação para 'finalizado'
     const atualizarSituacao = async (usuarioId: string, solicitacaoId: string) => {
+        if (!canEdit) return;
+
         try {
             const solicitacaoRef = doc(db, `solicitacoes/${usuarioId}/lista_solicitacoes/${solicitacaoId}`);
             await updateDoc(solicitacaoRef, {
@@ -184,6 +193,12 @@ const RelatorioSolicitacoes: React.FC = () => {
     return (
         <div className="container mt-4">
             <h2>Relatório de Solicitações</h2>
+
+            {isViewOnly && (
+                <div className="alert alert-warning">
+                    Modo visualizador ativo: você pode consultar os dados, mas não pode finalizar chamados.
+                </div>
+            )}
 
             {/* Exibição do gráfico */}
             <div className="mb-4">

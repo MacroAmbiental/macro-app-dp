@@ -3,8 +3,9 @@ import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import { appConfig, appTheme, layoutTokens } from '../config/appConfig';
+import { useAccessCatalog } from '../contexts/AccessCatalogContext';
 import { useUser } from '../contexts/UserContext';
-import { getRoleLabel } from '../config/accessControl';
+import { getAccessLabel } from '../config/accessControl';
 
 const PrivateLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -13,6 +14,7 @@ const PrivateLayout: React.FC = () => {
   const [isMobile, setIsMobile] = useState(
     window.innerWidth < appConfig.layout.mobileBreakpoint
   );
+  const { screens } = useAccessCatalog();
   const { user } = useUser();
 
   useEffect(() => {
@@ -109,9 +111,7 @@ const PrivateLayout: React.FC = () => {
             </button>
           )}
           <span style={{ fontWeight: 'bold' }}>
-            {user?.role === 'departamento_pessoal'
-              ? `Painel do ${appConfig.brand.bootstrapDepartmentName}`
-              : `Painel ${getRoleLabel(user?.role)}`}
+            {`Painel ${getAccessLabel(user?.permissions ?? [], screens)}`}
           </span>
         </header>
 

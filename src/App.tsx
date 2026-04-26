@@ -1,4 +1,5 @@
 import { BrowserRouter as Router, Navigate, Route, Routes } from 'react-router-dom';
+import { AccessCatalogProvider, useAccessCatalog } from './contexts/AccessCatalogContext';
 import { UserProvider, useUser } from './contexts/UserContext';
 import PublicLayout from './layouts/PublicLayout';
 import PrivateLayout from './layouts/PrivateLayout';
@@ -19,14 +20,16 @@ import RelacionarEquipamentoChecklist from './pages/admin/RelacionarEquipamentoC
 import LegendasAdmin from './pages/admin/LegendasAdmin';
 import RespostasChecklist from './pages/admin/RespostasChecklist';
 import FuncionariosAdmin from './pages/admin/FuncionariosAdmin';
-// import PermissaoAdmin from './pages/admin/PermissaoAdmin';
 import FuncoesAdmin from './pages/admin/FuncaoAdmin';
 import SetoresAdmin from './pages/admin/SetoresAdmin';
+import PermissoesCadastradasAdmin from './pages/admin/permissoes/PermissoesCadastradasAdmin';
+import PermissoesVinculosAdmin from './pages/admin/permissoes/PermissoesVinculosAdmin';
 
 function AppRoutes() {
+  const { loading: loadingCatalogo } = useAccessCatalog();
   const { loading } = useUser();
 
-  if (loading) {
+  if (loadingCatalogo || loading) {
     return (
       <div style={{ padding: 30, textAlign: 'center' }}>
         <h3>Carregando sessão...</h3>
@@ -113,14 +116,30 @@ function AppRoutes() {
             </ProtectedRoute>
           }
         />
-        {/* <Route
+        <Route
           path="/admin/permissoes"
           element={
             <ProtectedRoute requiredPermission="permissoes">
-              <PermissaoAdmin />
+              <Navigate to="/admin/permissoes/cadastradas" replace />
             </ProtectedRoute>
           }
-        /> */}
+        />
+        <Route
+          path="/admin/permissoes/cadastradas"
+          element={
+            <ProtectedRoute requiredPermission="permissoes">
+              <PermissoesCadastradasAdmin />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/permissoes/vinculos"
+          element={
+            <ProtectedRoute requiredPermission="permissoes">
+              <PermissoesVinculosAdmin />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/admin/novo-equipamento"
           element={
@@ -178,10 +197,12 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <UserProvider>
-      <Router>
-        <AppRoutes />
-      </Router>
-    </UserProvider>
+    <AccessCatalogProvider>
+      <UserProvider>
+        <Router>
+          <AppRoutes />
+        </Router>
+      </UserProvider>
+    </AccessCatalogProvider>
   );
 }

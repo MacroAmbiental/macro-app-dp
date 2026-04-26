@@ -4,6 +4,7 @@ import { db } from "../../firebaseConfig";
 import Swal from "sweetalert2";
 import { FaEdit, FaTrash } from "react-icons/fa";
 import ModalRelacaoChecklist from "./ModalRelacaoChecklist";
+import { usePermissionMode } from "../../hooks/usePermissionMode";
 
 interface Equipamento {
     id: string;
@@ -22,6 +23,7 @@ interface ChecklistModelo {
 }
 
 const RelacionarEquipamentoChecklist: React.FC = () => {
+    const { canEdit, isViewOnly } = usePermissionMode("relacionar_checklist");
     const [equipamentos, setEquipamentos] = useState<Equipamento[]>([]);
     const [checklists, setChecklists] = useState<ChecklistModelo[]>([]);
 
@@ -74,6 +76,11 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
     }, []);
 
     const salvarRelacao = async () => {
+        if (!canEdit) {
+            Swal.fire("Acesso somente leitura", "Você não pode salvar alterações nesta tela.", "info");
+            return;
+        }
+
         if (!equipamentoSelecionado || !checklistSelecionado) {
             Swal.fire("Atenção", "Selecione o equipamento e o checklist.", "warning");
             return;
@@ -94,12 +101,19 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
     };
 
     const abrirModalEdicao = (eq: Equipamento) => {
+        if (!canEdit) return;
+
         setEquipamentoEmEdicao(eq);
         setChecklistSelecionadoModal(eq.checklistModeloId || "");
         setShowModal(true);
     };
 
     const salvarRelacaoModal = async () => {
+        if (!canEdit) {
+            Swal.fire("Acesso somente leitura", "Você não pode salvar alterações nesta tela.", "info");
+            return;
+        }
+
         if (!equipamentoEmEdicao || !checklistSelecionadoModal) {
             Swal.fire("Atenção", "Selecione um checklist.", "warning");
             return;
@@ -121,6 +135,11 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
     };
 
     const removerRelacao = async (eq: Equipamento) => {
+        if (!canEdit) {
+            Swal.fire("Acesso somente leitura", "Você não pode remover relações nesta tela.", "info");
+            return;
+        }
+
         const confirm = await Swal.fire({
             title: "Remover relação?",
             text: `Remover checklist vinculado ao equipamento "${eq.nome}"?`,
@@ -161,12 +180,19 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
 
                 {!loading && (
                     <>
+                        {isViewOnly && (
+                            <div className="alert alert-warning">
+                                Modo visualizador ativo: você pode consultar os dados, mas não pode alterar ou salvar.
+                            </div>
+                        )}
+
                         <div className="mb-3">
                             <label className="form-label fw-bold">Equipamento</label>
                             <select
                                 className="form-select"
                                 value={equipamentoSelecionado}
                                 onChange={(e) => setEquipamentoSelecionado(e.target.value)}
+                                disabled={!canEdit}
                             >
                                 <option value="">Selecione um equipamento</option>
                                 {equipamentos.map((eq) => {
@@ -199,6 +225,7 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
                                 className="form-select"
                                 value={checklistSelecionado}
                                 onChange={(e) => setChecklistSelecionado(e.target.value)}
+                                disabled={!canEdit}
                             >
                                 <option value="">Selecione um checklist</option>
                                 {checklists.map((cl) => (
@@ -219,7 +246,7 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
 
 
                         <div className="text-end mb-4">
-                            <button className="btn btn-primary" onClick={salvarRelacao}>
+                            <button className="btn btn-primary" onClick={salvarRelacao} disabled={!canEdit}>
                                 Salvar relação
                             </button>
                         </div>
@@ -261,6 +288,7 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
                                     <button
                                         className="btn btn-sm btn-outline-primary me-2"
                                         onClick={() => abrirModalEdicao(eq)}
+                                        disabled={!canEdit}
                                     >
                                         <FaEdit />
                                     </button>
@@ -268,6 +296,7 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
                                     <button
                                         className="btn btn-sm btn-outline-danger"
                                         onClick={() => removerRelacao(eq)}
+                                        disabled={!canEdit}
                                     >
                                         <FaTrash />
                                     </button>
@@ -290,6 +319,7 @@ const RelacionarEquipamentoChecklist: React.FC = () => {
                 checklistSelecionado={checklistSelecionadoModal}
                 onChangeChecklist={setChecklistSelecionadoModal}
                 onSalvar={salvarRelacaoModal}
+                canEdit={canEdit}
             />
         </div>
     );

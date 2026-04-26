@@ -12,19 +12,19 @@ import {
 import Swal from 'sweetalert2';
 import { authAdmin, db } from '../../firebaseConfig';
 import {
-  APP_SCREENS,
   AppPermission,
-  DEFAULT_ROLE_PERMISSIONS,
-  ROLE_LABELS,
-  UserRole,
-  getRoleLabel,
-  normalizeUserRole,
-  resolvePermissions,
+  PermissionPresetRole,
 } from '../../config/accessControl';
 import { appConfig } from '../../config/appConfig';
 import { firestoreCollections } from '../../config/firestoreCollections';
+import { useAccessCatalog } from '../../contexts/AccessCatalogContext';
+import { useCargo } from '../../hooks/useCargo';
 import { useFuncoes } from '../../hooks/useFuncao';
+import { usePermissionMode } from '../../hooks/usePermissionMode';
 import { useSetores } from '../../hooks/useSetores';
+import { PermissaoAcesso } from '../../types/PermissaoAcesso';
+import { PermissaoUsuarioVinculada } from '../../types/PermissaoUsuarioVinculada';
+import { normalizeAccessValue } from '../../utils/accessProfiles';
 
 interface Funcionario {
   id: string;
@@ -32,8 +32,7 @@ interface Funcionario {
   email: string;
   telefone: string;
   funcao: string;
-  perfil?: string;
-  permissoes?: AppPermission[];
+  cargo?: string | null;
   empresaId: string;
   empresaNome: string;
   setor?: string | null;
@@ -42,6 +41,7 @@ interface Funcionario {
   criarUsuario?: boolean;
   usuarioEmail?: string | null;
   authUid?: string | null;
+  permissoesUsuario?: PermissaoUsuarioVinculada[];
 }
 
 interface EditandoFuncionario extends Funcionario {
@@ -53,34 +53,25 @@ interface Empresa {
   nome: string;
 }
 
+interface FuncionarioComPermissoes extends Funcionario {
+  permissoesVinculadas: PermissaoAcesso[];
+  origensPermissao: string[];
+  temPermissao: boolean;
+}
+
 interface FuncionarioForm {
   nome: string;
   email: string;
   telefone: string;
   empresaId: string;
   funcao: string;
-  perfil: UserRole;
-  permissoes: AppPermission[];
+  cargo: string;
   setor: string;
-  equipamentoTitularId: string;
   criarUsuario: boolean;
   usuarioEmail: string;
   usuarioSenha: string;
+  permissoesUsuario: PermissaoUsuarioVinculada[];
 }
-
-const papeisDisponiveis: UserRole[] = [
-  'departamento_pessoal',
-  'administrador',
-  'motorista',
-];
-
-const telasAdministrativas = APP_SCREENS.filter(
-  (screen) => screen.area === 'private' && screen.permission !== 'dashboard_privado'
-);
-
-const telasOperacionais = APP_SCREENS.filter(
-  (screen) => screen.area === 'public' && screen.permission !== 'dashboard_publico'
-);
 
 const formInicial: FuncionarioForm = {
   nome: '',
@@ -88,13 +79,12 @@ const formInicial: FuncionarioForm = {
   telefone: '',
   empresaId: '',
   funcao: '',
-  perfil: 'motorista',
-  permissoes: DEFAULT_ROLE_PERMISSIONS.motorista,
+  cargo: '',
   setor: '',
-  equipamentoTitularId: '',
   criarUsuario: false,
   usuarioEmail: '',
   usuarioSenha: '',
+  permissoesUsuario: [],
 };
 
 const aplicarMascaraTelefone = (valor: string) => {
@@ -120,24 +110,185 @@ const normalizarNomeSetor = (valor?: string | null) =>
 const compararTexto = (valorA: string, valorB: string) =>
   valorA.localeCompare(valorB, 'pt-BR', { sensitivity: 'base' });
 
+const PERMISSOES_AUTOMATICAS: AppPermission[] = [
+  'dashboard_privado',
+  'dashboard_publico',
+];
+
+const obterOrigensPermissao = (
+  permissao: PermissaoAcesso,
+  funcionario: Funcionario
+) => {
+  const origens: string[] = [];
+
+  if (
+    funcionario.setor &&
+    (permissao.setores ?? []).some(
+      (setor) => normalizeAccessValue(setor) === normalizeAccessValue(funcionario.setor)
+    )
+  ) {
+    origens.push('setor');
+  }
+
+  if (
+    funcionario.funcao &&
+    (permissao.funcoes ?? []).some(
+      (funcao) => normalizeAccessValue(funcao) === normalizeAccessValue(funcionario.funcao)
+    )
+  ) {
+    origens.push('funcao');
+  }
+
+  if (
+    funcionario.cargo &&
+    (permissao.cargos ?? []).some(
+      (cargo) => normalizeAccessValue(cargo) === normalizeAccessValue(funcionario.cargo)
+    )
+  ) {
+    origens.push('cargo');
+  }
+
+  if (
+    (funcionario.empresaId &&
+      (permissao.empresasIds ?? []).includes(funcionario.empresaId)) ||
+    (funcionario.empresaNome &&
+      (permissao.empresasNomes ?? []).some(
+        (empresa) => normalizeAccessValue(empresa) === normalizeAccessValue(funcionario.empresaNome)
+      ))
+  ) {
+    origens.push('empresa');
+  }
+
+  return origens;
+};
+
+const filtrarPermissoesEditaveis = (permissoes?: AppPermission[] | string[] | null) =>
+  (permissoes ?? []).filter(
+    (permission): permission is AppPermission =>
+      !PERMISSOES_AUTOMATICAS.includes(permission as AppPermission)
+  );
+
+const construirPermissoesUsuario = (
+  funcionario: {
+    criarUsuario?: boolean;
+    empresaId?: string;
+    empresaNome?: string;
+    funcao?: string | null;
+    cargo?: string | null;
+    setor?: string | null;
+    permissoesUsuario?: PermissaoUsuarioVinculada[];
+  },
+  permissoesAcesso: PermissaoAcesso[]
+) => {
+  if (!funcionario.criarUsuario) return [];
+
+  const overridesMap = new Map(
+    (funcionario.permissoesUsuario ?? []).map((permissao) => [
+      permissao.permissaoId,
+      permissao,
+    ])
+  );
+
+  return permissoesAcesso
+    .filter((permissao) => obterOrigensPermissao(permissao, funcionario as Funcionario).length > 0)
+    .map((permissao) => {
+      const override = permissao.id ? overridesMap.get(permissao.id) : undefined;
+
+      return {
+        permissaoId: permissao.id || '',
+        nome: permissao.nome,
+        rolePadrao: override?.rolePadrao ?? permissao.rolePadrao,
+        permissoes: override?.permissoes ?? filtrarPermissoesEditaveis(permissao.permissoes),
+      };
+    })
+    .sort((a, b) => compararTexto(a.nome, b.nome));
+};
+
 const FuncionariosAdmin: React.FC = () => {
+  const { canEdit, isViewOnly } = usePermissionMode('funcionarios');
+  const { presetConfigs, screens } = useAccessCatalog();
   const [lista, setLista] = useState<Funcionario[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [form, setForm] = useState<FuncionarioForm>(formInicial);
   const [editando, setEditando] = useState<EditandoFuncionario | null>(null);
   const [loading, setLoading] = useState(false);
+  const [permissoesAcesso, setPermissoesAcesso] = useState<PermissaoAcesso[]>([]);
   const [filtroUsuario, setFiltroUsuario] = useState('todos');
   const [filtroAtivo, setFiltroAtivo] = useState('todos');
   const [filtroBusca, setFiltroBusca] = useState('');
   const [paginaAtual, setPaginaAtual] = useState(1);
+  const { cargos, loading: loadingCargos } = useCargo();
   const { funcoes, loading: loadingFuncoes } = useFuncoes();
   const { setores, loading: loadingSetores } = useSetores();
   const itensPorPagina = 10;
 
+  const presetLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        presetConfigs.map((preset) => [preset.role, preset.label])
+      ) as Record<PermissionPresetRole, string>,
+    [presetConfigs]
+  );
+
   useEffect(() => {
     void carregarFuncionarios();
     void carregarEmpresas();
+    void carregarPermissoesAcesso();
   }, []);
+
+  useEffect(() => {
+    setForm((estadoAtual) => {
+      const permissoesUsuario = construirPermissoesUsuario(estadoAtual, permissoesAcesso);
+
+      if (
+        JSON.stringify(estadoAtual.permissoesUsuario ?? []) ===
+        JSON.stringify(permissoesUsuario)
+      ) {
+        return estadoAtual;
+      }
+
+      return {
+        ...estadoAtual,
+        permissoesUsuario,
+      };
+    });
+  }, [
+    form.criarUsuario,
+    form.empresaId,
+    form.funcao,
+    form.cargo,
+    form.setor,
+    permissoesAcesso,
+  ]);
+
+  useEffect(() => {
+    if (!editando) return;
+
+    setEditando((estadoAtual) => {
+      if (!estadoAtual) return estadoAtual;
+
+      const permissoesUsuario = construirPermissoesUsuario(estadoAtual, permissoesAcesso);
+
+      if (
+        JSON.stringify(estadoAtual.permissoesUsuario ?? []) ===
+        JSON.stringify(permissoesUsuario)
+      ) {
+        return estadoAtual;
+      }
+
+      return {
+        ...estadoAtual,
+        permissoesUsuario,
+      };
+    });
+  }, [
+    editando?.criarUsuario,
+    editando?.empresaId,
+    editando?.funcao,
+    editando?.cargo,
+    editando?.setor,
+    permissoesAcesso,
+  ]);
 
   const carregarFuncionarios = async () => {
     setLoading(true);
@@ -147,7 +298,7 @@ const FuncionariosAdmin: React.FC = () => {
         id: registro.id,
         ...(registro.data() as Omit<Funcionario, 'id'>),
       }))
-      .sort((a, b) => a.nome.localeCompare(b.nome));
+      .sort((a, b) => compararTexto(a.nome, b.nome));
 
     setLista(funcionarios);
     setLoading(false);
@@ -170,6 +321,18 @@ const FuncionariosAdmin: React.FC = () => {
     }
   };
 
+  const carregarPermissoesAcesso = async () => {
+    const snapshot = await getDocs(collection(db, firestoreCollections.permissoesAcesso));
+    const permissoes = snapshot.docs
+      .map((registro) => ({
+        id: registro.id,
+        ...(registro.data() as Omit<PermissaoAcesso, 'id'>),
+      }))
+      .sort((a, b) => compararTexto(a.nome, b.nome));
+
+    setPermissoesAcesso(permissoes);
+  };
+
   const validarEmailDuplicado = async (email: string, funcionarioId?: string) => {
     const usuariosQuery = query(
       collection(db, firestoreCollections.funcionarios),
@@ -190,39 +353,30 @@ const FuncionariosAdmin: React.FC = () => {
       empresaId: string;
       empresaNome: string;
       funcao?: string | null;
+      cargo?: string | null;
       setor?: string | null;
-      perfil?: string;
-      permissoes?: AppPermission[];
-      equipamentoTitularId?: string | null;
       ativo?: boolean;
       criarUsuario?: boolean;
       usuarioEmail?: string | null;
+      permissoesUsuario?: PermissaoUsuarioVinculada[];
     },
     authUid: string | null
-  ) => {
-    const perfil = normalizeUserRole(dados.perfil || dados.funcao);
-
-    return {
-      nome: dados.nome,
-      email: dados.email,
-      telefone: dados.telefone,
-      funcao: (dados.funcao || '').trim(),
-      perfil,
-      permissoes: resolvePermissions(perfil, dados.permissoes ?? null),
-      empresaId: dados.empresaId,
-      empresaNome: dados.empresaNome,
-      setor:
-        perfil === 'departamento_pessoal'
-          ? normalizarNomeSetor(dados.setor)
-          : '',
-      equipamentoTitularId:
-        perfil === 'departamento_pessoal' ? null : dados.equipamentoTitularId || null,
-      ativo: dados.ativo ?? true,
-      criarUsuario: !!dados.criarUsuario,
-      usuarioEmail: dados.criarUsuario ? dados.usuarioEmail || null : null,
-      authUid,
-    };
-  };
+  ) => ({
+    nome: dados.nome,
+    email: dados.email,
+    telefone: dados.telefone,
+    funcao: (dados.funcao || '').trim(),
+    cargo: (dados.cargo || '').trim(),
+    empresaId: dados.empresaId,
+    empresaNome: dados.empresaNome,
+    setor: normalizarNomeSetor(dados.setor),
+    equipamentoTitularId: null,
+    ativo: dados.ativo ?? true,
+    criarUsuario: !!dados.criarUsuario,
+    usuarioEmail: dados.criarUsuario ? dados.usuarioEmail || null : null,
+    permissoesUsuario: dados.criarUsuario ? dados.permissoesUsuario ?? [] : [],
+    authUid,
+  });
 
   const validarFormulario = async (
     dados: {
@@ -231,10 +385,12 @@ const FuncionariosAdmin: React.FC = () => {
       email: string;
       empresaId: string;
       funcao?: string | null;
+      cargo?: string | null;
       criarUsuario?: boolean;
       usuarioEmail?: string | null;
       usuarioSenha?: string;
       authUid?: string | null;
+      permissoesUsuario?: PermissaoUsuarioVinculada[];
     }
   ) => {
     if (!dados.nome || !dados.email) {
@@ -253,11 +409,20 @@ const FuncionariosAdmin: React.FC = () => {
     }
 
     if (!dados.funcao || !dados.funcao.trim()) {
-      Swal.fire('Atencao', 'Selecione uma função.', 'warning');
+      Swal.fire('Atencao', 'Selecione uma funcao.', 'warning');
       return false;
     }
 
     if (dados.criarUsuario) {
+      if ((dados.permissoesUsuario ?? []).length === 0) {
+        Swal.fire(
+          'Atencao',
+          'Nenhuma permissao automatica foi encontrada para este funcionario. Ajuste empresa, funcao, cargo ou setor antes de criar o login.',
+          'warning'
+        );
+        return false;
+      }
+
       if (!emailEhValido(dados.usuarioEmail || '')) {
         Swal.fire('Erro', 'O usuario deve ser um e-mail valido.', 'error');
         return false;
@@ -290,36 +455,8 @@ const FuncionariosAdmin: React.FC = () => {
     return true;
   };
 
-  const alternarPermissaoForm = (permission: AppPermission) => {
-    setForm((estadoAtual) => {
-      const proximaLista = estadoAtual.permissoes.includes(permission)
-        ? estadoAtual.permissoes.filter((item) => item !== permission)
-        : [...estadoAtual.permissoes, permission];
-
-      return {
-        ...estadoAtual,
-        permissoes: proximaLista,
-      };
-    });
-  };
-
-  const alternarPermissaoEdicao = (permission: AppPermission) => {
-    setEditando((estadoAtual) => {
-      if (!estadoAtual) return estadoAtual;
-
-      const permissoesAtuais = estadoAtual.permissoes ?? [];
-      const proximaLista = permissoesAtuais.includes(permission)
-        ? permissoesAtuais.filter((item) => item !== permission)
-        : [...permissoesAtuais, permission];
-
-      return {
-        ...estadoAtual,
-        permissoes: proximaLista,
-      };
-    });
-  };
-
   const salvar = async () => {
+    if (!canEdit) return;
     const formularioValido = await validarFormulario(form);
     if (!formularioValido) return;
 
@@ -353,9 +490,9 @@ const FuncionariosAdmin: React.FC = () => {
       setForm({
         ...formInicial,
         empresaId: empresas.length === 1 ? empresas[0].id : '',
-        permissoes: DEFAULT_ROLE_PERMISSIONS.motorista,
       });
       await carregarFuncionarios();
+      await carregarPermissoesAcesso();
     } catch (error: any) {
       Swal.fire('Erro', error.message || 'Erro ao salvar funcionario.', 'error');
     } finally {
@@ -364,6 +501,7 @@ const FuncionariosAdmin: React.FC = () => {
   };
 
   const salvarEdicao = async () => {
+    if (!canEdit) return;
     if (!editando) return;
 
     const formularioValido = await validarFormulario(editando);
@@ -398,6 +536,7 @@ const FuncionariosAdmin: React.FC = () => {
       Swal.fire('Sucesso!', 'Funcionario atualizado.', 'success');
       setEditando(null);
       await carregarFuncionarios();
+      await carregarPermissoesAcesso();
     } catch (error: any) {
       Swal.fire('Erro', error.message || 'Erro ao atualizar funcionario.', 'error');
     } finally {
@@ -406,6 +545,7 @@ const FuncionariosAdmin: React.FC = () => {
   };
 
   const ativarDesativar = async (funcionario: Funcionario) => {
+    if (!canEdit) return;
     const confirmacao = await Swal.fire({
       title: funcionario.ativo ? 'Desativar funcionario?' : 'Ativar funcionario?',
       text: funcionario.ativo
@@ -431,6 +571,7 @@ const FuncionariosAdmin: React.FC = () => {
         'success'
       );
       await carregarFuncionarios();
+      await carregarPermissoesAcesso();
     } catch (error: any) {
       Swal.fire('Erro', error.message || 'Erro ao atualizar status.', 'error');
     } finally {
@@ -440,12 +581,13 @@ const FuncionariosAdmin: React.FC = () => {
 
   const exportarCSV = () => {
     const linhas = [
-      ['Nome', 'Email', 'Telefone', 'Perfil', 'Empresa', 'Setor', 'Usuario', 'Status'],
+      ['Nome', 'Email', 'Telefone', 'Funcao', 'Cargo', 'Empresa', 'Setor', 'Usuario', 'Status'],
       ...lista.map((funcionario) => [
         funcionario.nome,
         funcionario.email,
         funcionario.telefone,
-        getRoleLabel(funcionario.perfil || funcionario.funcao),
+        funcionario.funcao || '',
+        funcionario.cargo || '',
         funcionario.empresaNome,
         funcionario.setor || '',
         funcionario.usuarioEmail || '',
@@ -497,6 +639,15 @@ const FuncionariosAdmin: React.FC = () => {
     [funcoes]
   );
 
+  const cargosDisponiveis = useMemo(
+    () =>
+      [...cargos]
+        .map((cargo) => cargo.nome.trim())
+        .filter(Boolean)
+        .sort(compararTexto),
+    [cargos]
+  );
+
   const listaFiltrada = useMemo(() => {
     return lista.filter((funcionario) => {
       if (filtroUsuario === 'com' && !funcionario.criarUsuario) return false;
@@ -514,26 +665,250 @@ const FuncionariosAdmin: React.FC = () => {
     });
   }, [filtroAtivo, filtroBusca, filtroUsuario, lista]);
 
+  const funcionariosComPermissoes = useMemo<FuncionarioComPermissoes[]>(
+    () =>
+      lista.map((funcionario) => {
+        const overridesMap = new Map(
+          (funcionario.permissoesUsuario ?? []).map((permissao) => [
+            permissao.permissaoId,
+            permissao,
+          ])
+        );
+        const permissoesComOrigem = permissoesAcesso
+          .map((permissao) => ({
+            permissao,
+            origens: obterOrigensPermissao(permissao, funcionario),
+          }))
+          .filter((item) => item.origens.length > 0);
+
+        const permissoesVinculadas = permissoesComOrigem
+          .map((item) => {
+            const override = item.permissao.id
+              ? overridesMap.get(item.permissao.id)
+              : undefined;
+
+            if (!override) return item.permissao;
+
+            return {
+              ...item.permissao,
+              rolePadrao: override.rolePadrao,
+              permissoes: override.permissoes,
+            };
+          })
+          .filter((permissao) => filtrarPermissoesEditaveis(permissao.permissoes).length > 0);
+        const origensPermissao = Array.from(
+          new Set(
+            permissoesComOrigem.flatMap((item) => item.origens)
+          )
+        ).sort(compararTexto);
+
+        return {
+          ...funcionario,
+          permissoesVinculadas,
+          origensPermissao,
+          temPermissao: permissoesVinculadas.length > 0,
+        };
+      }),
+    [lista, permissoesAcesso]
+  );
+
   const totalPaginas = Math.max(1, Math.ceil(listaFiltrada.length / itensPorPagina));
   const paginaCorrigida = Math.min(paginaAtual, totalPaginas);
-  const listaPaginada = listaFiltrada.slice(
+  const listaPaginada = funcionariosComPermissoes.filter((funcionario) =>
+    listaFiltrada.some((item) => item.id === funcionario.id)
+  ).slice(
     (paginaCorrigida - 1) * itensPorPagina,
     paginaCorrigida * itensPorPagina
   );
 
   const abrirEdicao = (funcionario: Funcionario) => {
-    const perfil = normalizeUserRole(funcionario.perfil || funcionario.funcao);
-
+    if (!canEdit) return;
     setEditando({
       ...funcionario,
-      perfil,
-      permissoes: resolvePermissions(perfil, funcionario.permissoes ?? null),
       usuarioSenha: '',
     });
   };
 
+  const atualizarPermissaoUsuarioForm = (
+    permissaoId: string,
+    atualizar: (permissao: PermissaoUsuarioVinculada) => PermissaoUsuarioVinculada
+  ) => {
+    setForm((estadoAtual) => ({
+      ...estadoAtual,
+      permissoesUsuario: (estadoAtual.permissoesUsuario ?? []).map((permissao) =>
+        permissao.permissaoId === permissaoId ? atualizar(permissao) : permissao
+      ),
+    }));
+  };
+
+  const atualizarPermissaoUsuarioEdicao = (
+    permissaoId: string,
+    atualizar: (permissao: PermissaoUsuarioVinculada) => PermissaoUsuarioVinculada
+  ) => {
+    setEditando((estadoAtual) =>
+      estadoAtual
+        ? {
+            ...estadoAtual,
+            permissoesUsuario: (estadoAtual.permissoesUsuario ?? []).map((permissao) =>
+              permissao.permissaoId === permissaoId ? atualizar(permissao) : permissao
+            ),
+          }
+        : estadoAtual
+    );
+  };
+
+  const renderPermissoesAutomaticas = (
+    funcionario: {
+      empresaId?: string;
+      empresaNome?: string;
+      funcao?: string | null;
+      cargo?: string | null;
+      setor?: string | null;
+      criarUsuario?: boolean;
+      permissoesUsuario?: PermissaoUsuarioVinculada[];
+    },
+    atualizarPermissao: (
+      permissaoId: string,
+      atualizar: (permissao: PermissaoUsuarioVinculada) => PermissaoUsuarioVinculada
+    ) => void
+  ) => {
+    if (!funcionario.criarUsuario) return null;
+
+    const permissoesPreview = funcionario.permissoesUsuario ?? [];
+
+    return (
+      <div className="border rounded p-3 mt-4">
+        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <div>
+            <strong>Permissoes automaticas do login</strong>
+            <div className="text-muted small">
+              O sistema encontrou as permissoes vinculadas por empresa, funcao, cargo e setor.
+              Voce pode ajustar as regras e as telas deste funcionario sem alterar a permissao global.
+            </div>
+          </div>
+          <span className="badge bg-light text-dark">
+            {permissoesPreview.length} permissao(oes)
+          </span>
+        </div>
+
+        {permissoesPreview.length === 0 ? (
+          <div className="alert alert-warning mb-0">
+            Nenhuma permissao automatica foi encontrada para este funcionario.
+          </div>
+        ) : (
+          <div className="row g-3">
+            {permissoesPreview.map((permissaoUsuario) => {
+              const permissaoBase = permissoesAcesso.find(
+                (permissao) => permissao.id === permissaoUsuario.permissaoId
+              );
+              const origens = permissaoBase
+                ? obterOrigensPermissao(permissaoBase, funcionario as Funcionario)
+                : [];
+
+              return (
+                <div className="col-12" key={permissaoUsuario.permissaoId}>
+                  <div className="border rounded p-3 h-100 bg-white">
+                    <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+                      <div>
+                        <h3 className="h6 mb-1">{permissaoUsuario.nome}</h3>
+                        <div className="d-flex gap-2 flex-wrap">
+                          {origens.map((origem) => (
+                            <span className="badge bg-light text-dark" key={origem}>
+                              Vinculo por {origem}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ minWidth: 220 }}>
+                        <label className="form-label mb-1">Role da permissao</label>
+                        <select
+                          className="form-select form-select-sm"
+                          value={permissaoUsuario.rolePadrao}
+                          onChange={(event) =>
+                            atualizarPermissao(
+                              permissaoUsuario.permissaoId,
+                              (permissaoAtual) => ({
+                                ...permissaoAtual,
+                                rolePadrao: event.target.value as PermissionPresetRole,
+                              })
+                            )
+                          }
+                        >
+                          {presetConfigs.map((preset) => (
+                            <option key={preset.role} value={preset.role}>
+                              {preset.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="mb-2">
+                      <strong>Role atual:</strong> {presetLabels[permissaoUsuario.rolePadrao]}
+                    </div>
+
+                    <div className="row g-2">
+                      {screens
+                        .filter(
+                          (screen) => !PERMISSOES_AUTOMATICAS.includes(screen.permission)
+                        )
+                        .sort((a, b) => compararTexto(a.label, b.label))
+                        .map((screen) => (
+                          <div className="col-md-6" key={screen.permission}>
+                            <div className="form-check">
+                              <input
+                                className="form-check-input"
+                                type="checkbox"
+                                id={`${permissaoUsuario.permissaoId}-${screen.permission}`}
+                                checked={permissaoUsuario.permissoes.includes(screen.permission)}
+                                onChange={() =>
+                                  atualizarPermissao(
+                                    permissaoUsuario.permissaoId,
+                                    (permissaoAtual) => {
+                                      const jaExiste = permissaoAtual.permissoes.includes(
+                                        screen.permission
+                                      );
+
+                                      return {
+                                        ...permissaoAtual,
+                                        permissoes: jaExiste
+                                          ? permissaoAtual.permissoes.filter(
+                                              (item) => item !== screen.permission
+                                            )
+                                          : [...permissaoAtual.permissoes, screen.permission],
+                                      };
+                                    }
+                                  )
+                                }
+                              />
+                              <label
+                                className="form-check-label"
+                                htmlFor={`${permissaoUsuario.permissaoId}-${screen.permission}`}
+                              >
+                                {screen.label}
+                              </label>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderFormUsuario = (
-    dados: { criarUsuario?: boolean; usuarioEmail?: string | null; usuarioSenha?: string; authUid?: string | null },
+    dados: {
+      criarUsuario?: boolean;
+      usuarioEmail?: string | null;
+      usuarioSenha?: string;
+      authUid?: string | null;
+    },
     atualizar: (campo: 'usuarioEmail' | 'usuarioSenha', valor: string) => void
   ) => {
     if (!dados.criarUsuario) return null;
@@ -564,71 +939,6 @@ const FuncionariosAdmin: React.FC = () => {
     );
   };
 
-  const renderPermissoes = (
-    prefixo: string,
-    perfil: UserRole,
-    permissoes: AppPermission[],
-    onToggle: (permission: AppPermission) => void,
-    onReset: () => void
-  ) => (
-    <div className="border rounded p-3 mt-4">
-      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-        <div>
-          <strong>Telas liberadas</strong>
-          <div className="text-muted small">
-            Perfil base: {ROLE_LABELS[perfil]}. A tela inicial fica garantida automaticamente.
-          </div>
-        </div>
-
-        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={onReset}>
-          Restaurar padrao do perfil
-        </button>
-      </div>
-
-      <div className="row g-4">
-        <div className="col-lg-6">
-          <div className="border rounded p-3 h-100">
-            <h3 className="h6 text-primary">Area administrativa</h3>
-            {telasAdministrativas.map((screen) => (
-              <div className="form-check mt-2" key={screen.permission}>
-                <input
-                  className="form-check-input"
-                  type="checkbox"
-                  id={`${prefixo}-${screen.permission}`}
-                  checked={permissoes.includes(screen.permission)}
-                  onChange={() => onToggle(screen.permission)}
-                />
-                <label className="form-check-label" htmlFor={`${prefixo}-${screen.permission}`}>
-                  {screen.label}
-                </label>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="col-lg-6">
-          <div className="border rounded p-3 h-100">
-            <h3 className="h6 text-primary">Area do motorista</h3>
-            {telasOperacionais.map((screen) => (
-              <div className="form-check mt-2" key={screen.permission}>
-                <input
-                  className="form-check-input"
-                  type="checkbox"
-                  id={`${prefixo}-${screen.permission}`}
-                  checked={permissoes.includes(screen.permission)}
-                  onChange={() => onToggle(screen.permission)}
-                />
-                <label className="form-check-label" htmlFor={`${prefixo}-${screen.permission}`}>
-                  {screen.label}
-                </label>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
   if (loading && lista.length === 0) {
     return (
       <div className="d-flex justify-content-center align-items-center" style={{ height: '80vh' }}>
@@ -646,9 +956,14 @@ const FuncionariosAdmin: React.FC = () => {
           <div>
             <h1 className="text-primary mb-0">Funcionarios</h1>
             <p className="text-muted mb-0">
-              O Departamento Pessoal cria usuarios, define o perfil e escolhe as telas
-              liberadas para cada colaborador.
+              Cadastre os colaboradores e os usuarios. O acesso ao sistema e definido
+              somente na aba de permissoes.
             </p>
+            {isViewOnly ? (
+              <div className="alert alert-info mt-3 mb-0">
+                Acesso em modo visualizador. Voce pode ver a listagem, mas nao pode criar ou alterar registros.
+              </div>
+            ) : null}
           </div>
 
           <button className="btn btn-outline-success btn-sm" onClick={exportarCSV}>
@@ -656,6 +971,7 @@ const FuncionariosAdmin: React.FC = () => {
           </button>
         </div>
 
+        {canEdit ? (
         <div className="card p-4 mb-4">
           <h2 className="text-primary mb-3">Novo cadastro</h2>
 
@@ -723,7 +1039,7 @@ const FuncionariosAdmin: React.FC = () => {
             </div>
 
             <div className="col-md-3">
-              <label className="form-label">Função</label>
+              <label className="form-label">Funcao</label>
               <select
                 className="form-select"
                 value={form.funcao}
@@ -736,7 +1052,7 @@ const FuncionariosAdmin: React.FC = () => {
                 disabled={loadingFuncoes}
               >
                 <option value="">
-                  {loadingFuncoes ? 'Carregando funções...' : 'Selecione uma função'}
+                  {loadingFuncoes ? 'Carregando funcoes...' : 'Selecione uma funcao'}
                 </option>
                 {funcoesDisponiveis.map((funcao) => (
                   <option key={funcao} value={funcao}>
@@ -747,21 +1063,24 @@ const FuncionariosAdmin: React.FC = () => {
             </div>
 
             <div className="col-md-3">
-              <label className="form-label">Perfil de acesso</label>
+              <label className="form-label">Cargo</label>
               <select
                 className="form-select"
-                value={form.perfil}
+                value={form.cargo}
                 onChange={(event) =>
                   setForm((estadoAtual) => ({
                     ...estadoAtual,
-                    perfil: event.target.value as UserRole,
-                    permissoes: DEFAULT_ROLE_PERMISSIONS[event.target.value as UserRole],
+                    cargo: event.target.value,
                   }))
                 }
+                disabled={loadingCargos}
               >
-                {papeisDisponiveis.map((papel) => (
-                  <option key={papel} value={papel}>
-                    {ROLE_LABELS[papel]}
+                <option value="">
+                  {loadingCargos ? 'Carregando cargos...' : 'Selecione um cargo'}
+                </option>
+                {cargosDisponiveis.map((cargo) => (
+                  <option key={cargo} value={cargo}>
+                    {cargo}
                   </option>
                 ))}
               </select>
@@ -792,6 +1111,11 @@ const FuncionariosAdmin: React.FC = () => {
             </div>
           </div>
 
+          <div className="alert alert-info mt-3 mb-0">
+            Depois de criar o funcionario, vincule o acesso dele na aba de permissoes.
+            Sem uma permissao cadastrada, o login ficara bloqueado.
+          </div>
+
           <div className="form-check mt-4">
             <input
               className="form-check-input"
@@ -813,22 +1137,18 @@ const FuncionariosAdmin: React.FC = () => {
             setForm((estadoAtual) => ({ ...estadoAtual, [campo]: valor }))
           )}
 
-          {renderPermissoes(
-            'novo',
-            form.perfil,
-            form.permissoes,
-            alternarPermissaoForm,
-            () =>
-              setForm((estadoAtual) => ({
-                ...estadoAtual,
-                permissoes: DEFAULT_ROLE_PERMISSIONS[estadoAtual.perfil],
-              }))
-          )}
+          {renderPermissoesAutomaticas(form, atualizarPermissaoUsuarioForm)}
 
-          <button type="button" className="btn btn-success mt-3" onClick={salvar} disabled={loading}>
+          <button
+            type="button"
+            className="btn btn-success mt-3"
+            onClick={salvar}
+            disabled={loading}
+          >
             {loading ? 'Salvando...' : 'Salvar funcionario'}
           </button>
         </div>
+        ) : null}
 
         <div className="card p-4 mb-4">
           <h2 className="text-primary mb-3">Listagem</h2>
@@ -876,10 +1196,16 @@ const FuncionariosAdmin: React.FC = () => {
 
           {listaPaginada.map((funcionario) => (
             <div key={funcionario.id} className="card p-3 mb-2">
-              <strong>{funcionario.nome}</strong> — {getRoleLabel(funcionario.perfil || funcionario.funcao)}
+              <strong>{funcionario.nome}</strong> — {funcionario.funcao || 'Sem funcao'}
               <br />
               <small>{funcionario.email}</small>
               <br />
+              {funcionario.cargo ? (
+                <>
+                  <small>Cargo: {funcionario.cargo}</small>
+                  <br />
+                </>
+              ) : null}
               <small>Empresa: {funcionario.empresaNome}</small>
               <br />
               {funcionario.setor ? (
@@ -895,9 +1221,35 @@ const FuncionariosAdmin: React.FC = () => {
               )}
               <br />
               <small>Status: {funcionario.ativo ? 'Ativo' : 'Inativo'}</small>
+              <br />
+              <small
+                style={{ color: funcionario.temPermissao ? 'green' : '#6c757d', fontWeight: 600 }}
+              >
+                {funcionario.temPermissao
+                  ? 'Com permissao vinculada'
+                  : 'Sem permissao vinculada'}
+              </small>
+              <br />
+              <small>
+                Permissoes:{' '}
+                {funcionario.permissoesVinculadas.length > 0
+                  ? funcionario.permissoesVinculadas.map((permissao) => permissao.nome).join(', ')
+                  : 'Nenhuma'}
+              </small>
+              <br />
+              <small>
+                Origem do vinculo:{' '}
+                {funcionario.origensPermissao.length > 0
+                  ? funcionario.origensPermissao.join(', ')
+                  : 'Nao vinculado por cargo, funcao, setor ou empresa'}
+              </small>
 
+              {canEdit ? (
               <div className="mt-2">
-                <button className="btn btn-primary btn-sm me-2" onClick={() => abrirEdicao(funcionario)}>
+                <button
+                  className="btn btn-primary btn-sm me-2"
+                  onClick={() => abrirEdicao(funcionario)}
+                >
                   Editar
                 </button>
 
@@ -909,6 +1261,7 @@ const FuncionariosAdmin: React.FC = () => {
                   {funcionario.ativo ? 'Desativar' : 'Ativar'}
                 </button>
               </div>
+              ) : null}
             </div>
           ))}
 
@@ -1016,7 +1369,7 @@ const FuncionariosAdmin: React.FC = () => {
               />
 
               <div className="row mt-2">
-                <div className="col-md-6">
+                <div className="col-md-4">
                   <label className="form-label">Empresa</label>
                   <select
                     className="form-select"
@@ -1044,8 +1397,8 @@ const FuncionariosAdmin: React.FC = () => {
                   </select>
                 </div>
 
-                <div className="col-md-6">
-                  <label className="form-label">Função</label>
+                <div className="col-md-4">
+                  <label className="form-label">Funcao</label>
                   <select
                     className="form-select"
                     value={editando.funcao || ''}
@@ -1062,7 +1415,7 @@ const FuncionariosAdmin: React.FC = () => {
                     disabled={loadingFuncoes}
                   >
                     <option value="">
-                      {loadingFuncoes ? 'Carregando funções...' : 'Selecione uma função'}
+                      {loadingFuncoes ? 'Carregando funcoes...' : 'Selecione uma funcao'}
                     </option>
                     {funcoesDisponiveis.map((funcao) => (
                       <option key={funcao} value={funcao}>
@@ -1071,29 +1424,30 @@ const FuncionariosAdmin: React.FC = () => {
                     ))}
                   </select>
                 </div>
-              </div>
 
-              <div className="row mt-2">
-                <div className="col-md-6">
-                  <label className="form-label">Perfil de acesso</label>
+                <div className="col-md-4">
+                  <label className="form-label">Cargo</label>
                   <select
                     className="form-select"
-                    value={normalizeUserRole(editando.perfil || editando.funcao)}
+                    value={editando.cargo || ''}
                     onChange={(event) =>
                       setEditando((estadoAtual) =>
                         estadoAtual
                           ? {
                               ...estadoAtual,
-                              perfil: event.target.value,
-                              permissoes: DEFAULT_ROLE_PERMISSIONS[event.target.value as UserRole],
+                              cargo: event.target.value,
                             }
                           : estadoAtual
                       )
                     }
+                    disabled={loadingCargos}
                   >
-                    {papeisDisponiveis.map((papel) => (
-                      <option key={papel} value={papel}>
-                        {ROLE_LABELS[papel]}
+                    <option value="">
+                      {loadingCargos ? 'Carregando cargos...' : 'Selecione um cargo'}
+                    </option>
+                    {cargosDisponiveis.map((cargo) => (
+                      <option key={cargo} value={cargo}>
+                        {cargo}
                       </option>
                     ))}
                   </select>
@@ -1126,6 +1480,11 @@ const FuncionariosAdmin: React.FC = () => {
                 ))}
               </select>
 
+              <div className="alert alert-info mt-3 mb-0">
+                As permissoes de acesso deste colaborador sao definidas somente na aba
+                de permissoes.
+              </div>
+
               <div className="form-check mt-3">
                 <input
                   className="form-check-input"
@@ -1152,27 +1511,7 @@ const FuncionariosAdmin: React.FC = () => {
                 )
               )}
 
-              {renderPermissoes(
-                'edicao',
-                normalizeUserRole(editando.perfil || editando.funcao),
-                editando.permissoes ??
-                  DEFAULT_ROLE_PERMISSIONS[
-                    normalizeUserRole(editando.perfil || editando.funcao)
-                  ],
-                alternarPermissaoEdicao,
-                () =>
-                  setEditando((estadoAtual) =>
-                    estadoAtual
-                      ? {
-                          ...estadoAtual,
-                          permissoes:
-                            DEFAULT_ROLE_PERMISSIONS[
-                              normalizeUserRole(estadoAtual.perfil || estadoAtual.funcao)
-                            ],
-                        }
-                      : estadoAtual
-                  )
-              )}
+              {renderPermissoesAutomaticas(editando, atualizarPermissaoUsuarioEdicao)}
 
               <div className="d-flex justify-content-between mt-4">
                 <button className="btn btn-success" onClick={salvarEdicao} disabled={loading}>

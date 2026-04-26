@@ -13,6 +13,7 @@ interface Props {
     checklistSelecionado: string;
     onChangeChecklist: (id: string) => void;
     onSalvar: () => void;
+    canEdit: boolean;
 }
 
 const ModalRelacaoChecklist: React.FC<Props> = ({
@@ -23,6 +24,7 @@ const ModalRelacaoChecklist: React.FC<Props> = ({
     checklistSelecionado,
     onChangeChecklist,
     onSalvar,
+    canEdit,
 }) => {
     if (!show) return null;
 
@@ -66,6 +68,7 @@ const ModalRelacaoChecklist: React.FC<Props> = ({
                             className="form-select"
                             value={checklistSelecionado}
                             onChange={(e) => onChangeChecklist(e.target.value)}
+                            disabled={!canEdit}
                         >
                             <option value="">Selecione um checklist</option>
                             {checklists.map((cl) => (
@@ -76,7 +79,7 @@ const ModalRelacaoChecklist: React.FC<Props> = ({
                         </select>
                     </div>
 
-                    <button className="btn btn-primary w-100" onClick={onSalvar}>
+                    <button className="btn btn-primary w-100" onClick={onSalvar} disabled={!canEdit}>
                         Salvar relação
                     </button>
                 </div>

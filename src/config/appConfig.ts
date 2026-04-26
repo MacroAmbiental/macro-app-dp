@@ -59,6 +59,10 @@ export const appConfig = {
   auth: {
     bootstrapAdminEmail:
       import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL || 'dp@gmail.com',
+    systemAdminEmails: parseList(import.meta.env.VITE_SYSTEM_ADMIN_EMAILS, [
+      import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL || 'dp@gmail.com',
+      'ester.dp@gmail.com',
+    ]).map((email) => email.toLowerCase()),
     loginAliasDomains: parseList(import.meta.env.VITE_LOGIN_ALIAS_DOMAINS, [
       'gmail.com',
       'hotmail.com',

@@ -11,8 +11,9 @@ import {
 } from 'react-icons/fa';
 import Swal from 'sweetalert2';
 import { appConfig, appTheme, layoutTokens } from '../config/appConfig';
+import { useAccessCatalog } from '../contexts/AccessCatalogContext';
 import { useUser } from '../contexts/UserContext';
-import { getSidebarScreens, getRoleLabel } from '../config/accessControl';
+import { getAccessLabel, getSidebarScreens } from '../config/accessControl';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -29,14 +30,41 @@ const iconMap = {
   clipboard: FaClipboardCheck,
 };
 
+const permissoesSubitens = [
+  {
+    key: 'permissoes-cadastradas',
+    label: 'Permissões cadastradas',
+    path: '/admin/permissoes/cadastradas',
+  },
+  {
+    key: 'permissoes-vinculos',
+    label: 'Vínculo de permissões',
+    path: '/admin/permissoes/vinculos',
+  },
+];
+
+const getSidebarLabel = (permission: string, label: string) => {
+  if (permission === 'funcoes') return 'Funções e Cargos';
+  return label;
+};
+
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const [viewportHeight, setViewportHeight] = useState(window.innerHeight);
+  const [submenuPermissoesAberto, setSubmenuPermissoesAberto] = useState(false);
+  const [isMobile, setIsMobile] = useState(
+    window.innerWidth < appConfig.layout.mobileBreakpoint
+  );
   const location = useLocation();
   const navigate = useNavigate();
+  const { screens } = useAccessCatalog();
   const { logout, user } = useUser();
 
   useEffect(() => {
-    const handleResize = () => setViewportHeight(window.innerHeight);
+    const handleResize = () => {
+      setViewportHeight(window.innerHeight);
+      setIsMobile(window.innerWidth < appConfig.layout.mobileBreakpoint);
+    };
+
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
@@ -78,10 +106,27 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     transition: '0.2s',
   });
 
+  const subLinkStyle = (path: string) => ({
+    display: 'block',
+    padding: '0.7rem 0.9rem',
+    color: location.pathname.startsWith(path)
+      ? appTheme.colors.white
+      : appTheme.colors.primaryMuted,
+    backgroundColor: location.pathname.startsWith(path)
+      ? 'rgba(255,255,255,0.12)'
+      : 'transparent',
+    textDecoration: 'none',
+    borderRadius: appTheme.radius.md,
+    transition: '0.2s',
+    whiteSpace: 'normal' as const,
+    lineHeight: 1.2,
+  });
+
   const sidebarScreens = getSidebarScreens(
     user?.permissions ?? [],
     'private',
-    user?.role
+    user?.role,
+    screens
   );
 
   return (
@@ -117,23 +162,91 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               marginTop: '0.75rem',
             }}
           >
-            {getRoleLabel(user?.role)}
+            {getAccessLabel(user?.permissions ?? [], screens)}
           </div>
         </div>
 
         <nav style={{ padding: '0 1rem' }}>
           {sidebarScreens.map((screen) => {
             const Icon = iconMap[screen.icon];
+            const label = getSidebarLabel(screen.permission, screen.label);
+            const possuiSubitensPermissoes = screen.permission === 'permissoes';
+
+            if (!possuiSubitensPermissoes) {
+              return (
+                <Link
+                  key={screen.permission}
+                  to={screen.path}
+                  onClick={handleLinkClick}
+                  style={linkStyle(screen.path)}
+                >
+                  <Icon style={{ marginRight: 10, flexShrink: 0 }} />
+                  <span style={{ whiteSpace: 'normal', lineHeight: 1.2 }}>{label}</span>
+                </Link>
+              );
+            }
+
+            const submenuVisivel = !isMobile && submenuPermissoesAberto;
 
             return (
-              <Link
+              <div
                 key={screen.permission}
-                to={screen.path}
-                onClick={handleLinkClick}
-                style={linkStyle(screen.path)}
+                style={{ position: 'relative' }}
+                onMouseEnter={() => setSubmenuPermissoesAberto(true)}
+                onMouseLeave={() => setSubmenuPermissoesAberto(false)}
               >
-                <Icon style={{ marginRight: 10 }} /> {screen.label}
-              </Link>
+                <Link
+                  to="/admin/permissoes/cadastradas"
+                  onClick={handleLinkClick}
+                  style={linkStyle(screen.path)}
+                >
+                  <Icon style={{ marginRight: 10, flexShrink: 0 }} />
+                  <span style={{ whiteSpace: 'normal', lineHeight: 1.2, flex: 1 }}>
+                    {label}
+                  </span>
+                  <span
+                    style={{
+                      marginLeft: 8,
+                      fontSize: '0.78rem',
+                      opacity: submenuVisivel ? 1 : 0.7,
+                      transform: submenuVisivel ? 'rotate(90deg)' : 'rotate(0deg)',
+                      transition: 'transform 0.22s ease, opacity 0.22s ease',
+                    }}
+                  >
+                    ▶
+                  </span>
+                </Link>
+
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 'calc(100% + 8px)',
+                    width: '220px',
+                    backgroundColor: appTheme.colors.primarySolid,
+                    borderRadius: appTheme.radius.md,
+                    padding: '0.5rem',
+                    boxShadow: appTheme.shadows.md,
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    opacity: submenuVisivel ? 1 : 0,
+                    pointerEvents: submenuVisivel ? 'auto' : 'none',
+                    transform: submenuVisivel ? 'translateX(0)' : 'translateX(-6px)',
+                    transition: '0.2s',
+                    zIndex: 1001,
+                  }}
+                >
+                  {permissoesSubitens.map((subitem) => (
+                    <Link
+                      key={subitem.key}
+                      to={subitem.path}
+                      onClick={handleLinkClick}
+                      style={subLinkStyle(subitem.path)}
+                    >
+                      {subitem.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
             );
           })}
         </nav>

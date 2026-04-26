@@ -4,8 +4,10 @@ import { db } from "../../firebaseConfig";
 import Swal from "sweetalert2";
 import ModalEquipamento from "./ModalEquipamento";
 import { Equipamento, EquipamentoData } from "./RelacionarEquipamentoChecklist";
+import { usePermissionMode } from "../../hooks/usePermissionMode";
 
 const EquipamentosAdmin: React.FC = () => {
+    const { canEdit, isViewOnly } = usePermissionMode("equipamentos");
     const [equipamentos, setEquipamentos] = useState<Equipamento[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -30,6 +32,11 @@ const EquipamentosAdmin: React.FC = () => {
     }, []);
 
     const salvarNovo = async (data: EquipamentoData) => {
+        if (!canEdit) {
+            Swal.fire("Acesso somente leitura", "Você não pode salvar alterações nesta tela.", "info");
+            return;
+        }
+
         await addDoc(collection(db, "equipamentos"), {
             ...data,
             checklistModeloId: null,
@@ -43,6 +50,11 @@ const EquipamentosAdmin: React.FC = () => {
     };
 
     const salvarEdicao = async (data: EquipamentoData) => {
+        if (!canEdit) {
+            Swal.fire("Acesso somente leitura", "Você não pode salvar alterações nesta tela.", "info");
+            return;
+        }
+
         if (!editData) return;
 
         await updateDoc(doc(db, "equipamentos", editData.id), data);
@@ -54,6 +66,11 @@ const EquipamentosAdmin: React.FC = () => {
     };
 
     const excluir = async (id: string) => {
+        if (!canEdit) {
+            Swal.fire("Acesso somente leitura", "Você não pode excluir registros nesta tela.", "info");
+            return;
+        }
+
         const confirm = await Swal.fire({
             title: "Excluir?",
             text: "Essa ação não pode ser desfeita.",
@@ -74,10 +91,16 @@ const EquipamentosAdmin: React.FC = () => {
             <div className="card p-4 shadow">
                 <div className="d-flex justify-content-between align-items-center mb-3">
                     <h2 className="text-primary">Equipamentos</h2>
-                    <button className="btn btn-success" onClick={() => setShowModal(true)}>
+                    <button className="btn btn-success" onClick={() => setShowModal(true)} disabled={!canEdit}>
                         Novo Equipamento
                     </button>
                 </div>
+
+                {isViewOnly && (
+                    <div className="alert alert-warning">
+                        Modo visualizador ativo: você pode consultar os dados, mas não pode alterar ou salvar.
+                    </div>
+                )}
 
                 {loading && <p>Carregando...</p>}
 
@@ -105,6 +128,7 @@ const EquipamentosAdmin: React.FC = () => {
                                         setEditData(eq);
                                         setShowModal(true);
                                     }}
+                                    disabled={!canEdit}
                                 >
                                     Editar
                                 </button>
@@ -112,6 +136,7 @@ const EquipamentosAdmin: React.FC = () => {
                                 <button
                                     className="btn btn-sm btn-outline-danger"
                                     onClick={() => excluir(eq.id)}
+                                    disabled={!canEdit}
                                 >
                                     Excluir
                                 </button>

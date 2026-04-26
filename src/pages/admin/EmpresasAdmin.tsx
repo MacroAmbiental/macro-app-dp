@@ -1,10 +1,12 @@
 import React, { useState } from "react";
 import { useEmpresas } from "../../hooks/useEmpresas";
+import { usePermissionMode } from "../../hooks/usePermissionMode";
 import { Empresa } from "../../types/empresaTypes";
 import { useForm } from "react-hook-form";
 import Swal from "sweetalert2";
 
 const EmpresasAdmin: React.FC = () => {
+    const { canEdit, isViewOnly } = usePermissionMode('empresas');
     const { empresas, adicionar, atualizar, remover, loading } = useEmpresas();
     const { register, handleSubmit, reset, setValue } = useForm<Omit<Empresa, "id">>({
         defaultValues: {
@@ -17,6 +19,7 @@ const EmpresasAdmin: React.FC = () => {
     const [editandoId, setEditandoId] = useState<string | null>(null);
 
     const onSubmit = async (data: Omit<Empresa, "id">) => {
+        if (!canEdit) return;
         if (!data.nome.trim()) {
             Swal.fire("Atenção", "Informe o nome da empresa.", "warning");
             return;
@@ -38,6 +41,7 @@ const EmpresasAdmin: React.FC = () => {
     };
 
     const editar = (empresa: Empresa) => {
+        if (!canEdit) return;
         if (!empresa.id) return;
         setEditandoId(empresa.id);
         setValue("nome", empresa.nome);
@@ -46,6 +50,7 @@ const EmpresasAdmin: React.FC = () => {
     };
 
     const excluir = async (empresa: Empresa) => {
+        if (!canEdit) return;
         if (!empresa.id) return;
 
         const res = await Swal.fire({
@@ -72,6 +77,12 @@ const EmpresasAdmin: React.FC = () => {
             <div className="card p-4 shadow">
                 <h2 className="text-primary mb-3">Empresas</h2>
 
+                {isViewOnly && (
+                    <div className="alert alert-info">
+                        Acesso em modo visualizador. Voce pode ver a listagem, mas nao pode criar ou alterar registros.
+                    </div>
+                )}
+
                 <form onSubmit={handleSubmit(onSubmit)} className="mb-4">
                     <div className="mb-3">
                         <label className="form-label fw-bold">Nome da empresa</label>
@@ -79,6 +90,7 @@ const EmpresasAdmin: React.FC = () => {
                             {...register("nome", { required: true })}
                             className="form-control"
                             placeholder="Ex: Macro Ambiental"
+                            disabled={!canEdit}
                         />
                     </div>
 
@@ -88,6 +100,7 @@ const EmpresasAdmin: React.FC = () => {
                             {...register("cnpj")}
                             className="form-control"
                             placeholder="Ex: 00.000.000/0000-00"
+                            disabled={!canEdit}
                         />
                     </div>
 
@@ -97,12 +110,14 @@ const EmpresasAdmin: React.FC = () => {
                             {...register("ativa")}
                             className="form-check-input"
                             id="empresaAtiva"
+                            disabled={!canEdit}
                         />
                         <label className="form-check-label" htmlFor="empresaAtiva">
                             Empresa ativa
                         </label>
                     </div>
 
+                    {canEdit && (
                     <div className="d-flex justify-content-end">
                         {editandoId && (
                             <button
@@ -117,6 +132,7 @@ const EmpresasAdmin: React.FC = () => {
                             {editandoId ? "Atualizar" : "Cadastrar"}
                         </button>
                     </div>
+                    )}
                 </form>
 
                 {/* <h4 className="mb-3">Empresas cadastradas</h4> */}
@@ -151,6 +167,7 @@ const EmpresasAdmin: React.FC = () => {
                                 </div>
                             </div>
 
+                            {canEdit && (
                             <div>
                                 <button
                                     className="btn btn-sm btn-outline-primary me-2"
@@ -165,6 +182,7 @@ const EmpresasAdmin: React.FC = () => {
                                     Excluir
                                 </button>
                             </div>
+                            )}
                         </div>
                     ))}
             </div>
