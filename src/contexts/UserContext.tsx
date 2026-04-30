@@ -14,14 +14,16 @@ import {
   AppPermission,
   DEFAULT_BASE_ROLE,
   getAppScreenByPermission,
+  PermissionPresetRole,
   UserRole,
 } from '../config/accessControl';
 import { useAccessCatalog } from './AccessCatalogContext';
 import { PermissaoAcesso } from '../types/PermissaoAcesso';
+import { PermissionAction } from '../types/PermissaoAcesso';
 import { PermissaoUsuarioVinculada } from '../types/PermissaoUsuarioVinculada';
 import {
+  buildUserPermissionAccess,
   profileMatchesEmployee,
-  resolveProfilePermissions,
 } from '../utils/accessProfiles';
 
 export interface User {
@@ -31,9 +33,12 @@ export interface User {
   empresaNome?: string | null;
   funcao?: string | null;
   cargo?: string | null;
+  setor?: string | null;
   role: UserRole;
   permissions: AppPermission[];
   viewOnlyPermissions: AppPermission[];
+  permissionActions: Partial<Record<AppPermission, PermissionAction[]>>;
+  screenRoles: Partial<Record<AppPermission, PermissionPresetRole>>;
   ativo: boolean;
   funcionarioId?: string | null;
   equipamentoTitularId?: string | null;
@@ -57,6 +62,7 @@ const SYSTEM_ADMIN_PERMISSIONS: AppPermission[] = [
   'setores',
   'permissoes',
   'funcionarios',
+  'requisicoes_funcionarios',
 ];
 
 export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -81,16 +87,20 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       let empresaNome: string | null = null;
       let funcao: string | null = null;
       let cargo: string | null = null;
+      let setor: string | null = null;
       let equipamentoTitularId: string | null = null;
       let empresaId: string | null = null;
       let role: UserRole = DEFAULT_BASE_ROLE;
       let permissions: AppPermission[] = [];
       let viewOnlyPermissions: AppPermission[] = [];
+      let permissionActions: Partial<Record<AppPermission, PermissionAction[]>> = {};
+      let screenRoles: Partial<Record<AppPermission, PermissionPresetRole>> = {};
       let ativo = true;
       let funcionarioId: string | null = null;
       let setorFuncionario: string | null = null;
       let semPermissaoVinculada = false;
       let permissoesUsuario: PermissaoUsuarioVinculada[] = [];
+      let permissoesCustomizadas: PermissaoUsuarioVinculada[] = [];
 
       try {
         const emailNormalizado = (firebaseUser.email ?? '').toLowerCase();
@@ -119,9 +129,11 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             funcao = dados.funcao || null;
             cargo = dados.cargo || null;
             setorFuncionario = dados.setor || null;
+            setor = dados.setor || null;
             equipamentoTitularId = dados.equipamentoTitularId || null;
             ativo = dados.ativo !== false;
             permissoesUsuario = (dados.permissoesUsuario ?? []) as PermissaoUsuarioVinculada[];
+            permissoesCustomizadas = (dados.permissoesCustomizadas ?? []) as PermissaoUsuarioVinculada[];
             break;
           }
         }
@@ -158,37 +170,76 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
               ...perfilAcesso,
               rolePadrao: override.rolePadrao,
               permissoes: override.permissoes,
+              regrasTelas: override.regrasTelas ?? perfilAcesso.regrasTelas,
             };
           });
-
-          if (perfisEfetivos.length > 0) {
-            const permissionModes = new Map<AppPermission, 'viewer' | 'editor'>();
-
-            perfisEfetivos.forEach((perfilAcesso) => {
-              const perfilPermissions = resolveProfilePermissions(
-                perfilAcesso,
-                screens,
-                presetConfigs
+          const usarPermissoesExplicitas =
+            permissoesUsuario.length > 0 || permissoesCustomizadas.length > 0;
+          const perfisDiretos = permissoesUsuario
+            .filter(
+              (permissaoUsuario) =>
+                !perfisEfetivos.some((perfilAcesso) => perfilAcesso.id === permissaoUsuario.permissaoId)
+            )
+            .map((permissaoUsuario) => {
+              const perfilBase = perfisAcesso.find(
+                (perfilAcesso) => perfilAcesso.id === permissaoUsuario.permissaoId
               );
-              const mode = perfilAcesso.rolePadrao === 'viewer' ? 'viewer' : 'editor';
 
-              perfilPermissions.forEach((permission) => {
-                const currentMode = permissionModes.get(permission);
+              if (perfilBase) {
+                return {
+                  ...perfilBase,
+                  rolePadrao: permissaoUsuario.rolePadrao,
+                  permissoes: permissaoUsuario.permissoes,
+                  regrasTelas: permissaoUsuario.regrasTelas ?? perfilBase.regrasTelas,
+                };
+              }
 
-                if (currentMode === 'editor') return;
-                if (mode === 'editor') {
-                  permissionModes.set(permission, 'editor');
-                  return;
-                }
-
-                permissionModes.set(permission, 'viewer');
-              });
+              return {
+                id: permissaoUsuario.permissaoId,
+                nome: permissaoUsuario.nome,
+                rolePadrao: permissaoUsuario.rolePadrao,
+                permissoes: permissaoUsuario.permissoes,
+                regrasTelas: permissaoUsuario.regrasTelas,
+                regrasEscopo: [],
+                setores: [],
+                funcoes: [],
+                cargos: [],
+                empresasIds: [],
+                funcionariosIds: [funcionarioId],
+                empresasNomes: [],
+                funcionariosNomes: [],
+              };
             });
+          const perfisCustomizados = permissoesCustomizadas.map((permissaoCustomizada) => ({
+            id: permissaoCustomizada.permissaoId,
+            nome: permissaoCustomizada.nome,
+            rolePadrao: permissaoCustomizada.rolePadrao,
+            permissoes: permissaoCustomizada.permissoes,
+            regrasTelas: permissaoCustomizada.regrasTelas,
+            regrasEscopo: [],
+            setores: [],
+            funcoes: [],
+            cargos: [],
+            empresasIds: [],
+            funcionariosIds: [],
+            empresasNomes: [],
+            funcionariosNomes: [],
+          }));
+          const perfisTotais = usarPermissoesExplicitas
+            ? [...perfisDiretos, ...perfisCustomizados]
+            : [...perfisEfetivos, ...perfisDiretos, ...perfisCustomizados];
 
-            permissions = Array.from(permissionModes.keys());
-            viewOnlyPermissions = Array.from(permissionModes.entries())
-              .filter(([, mode]) => mode === 'viewer')
-              .map(([permission]) => permission);
+          if (perfisTotais.length > 0) {
+            const acessoEfetivo = buildUserPermissionAccess(
+              perfisTotais,
+              [],
+              screens
+            );
+
+            permissions = acessoEfetivo.permissions;
+            viewOnlyPermissions = acessoEfetivo.viewOnlyPermissions;
+            permissionActions = acessoEfetivo.permissionActions;
+            screenRoles = acessoEfetivo.screenRoles;
 
             const possuiAcessoPrivado = permissions.some((permission) =>
               getAppScreenByPermission(permission, screens)?.area === 'private'
@@ -205,6 +256,8 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           } else {
             permissions = [];
             viewOnlyPermissions = [];
+            permissionActions = {};
+            screenRoles = {};
             semPermissaoVinculada = true;
           }
         }
@@ -262,6 +315,15 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           role = 'administrador';
           permissions = SYSTEM_ADMIN_PERMISSIONS;
           viewOnlyPermissions = [];
+          permissionActions = Object.fromEntries(
+            SYSTEM_ADMIN_PERMISSIONS.map((permission) => [
+              permission,
+              ['view', 'create', 'edit', 'delete'] satisfies PermissionAction[],
+            ])
+          ) as Partial<Record<AppPermission, PermissionAction[]>>;
+          screenRoles = Object.fromEntries(
+            SYSTEM_ADMIN_PERMISSIONS.map((permission) => [permission, 'admin'])
+          ) as Partial<Record<AppPermission, PermissionPresetRole>>;
           ativo = true;
           funcionarioId = funcionarioId ?? firebaseUser.uid;
           semPermissaoVinculada = false;
@@ -282,6 +344,12 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             role = 'cliente';
             permissions = ['dashboard_publico'];
             viewOnlyPermissions = [];
+            permissionActions = {
+              dashboard_publico: ['view'],
+            };
+            screenRoles = {
+              dashboard_publico: 'viewer',
+            };
             semPermissaoVinculada = false;
           }
         }
@@ -296,9 +364,12 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         empresaNome,
         funcao,
         cargo,
+        setor,
         role,
         permissions,
         viewOnlyPermissions,
+        permissionActions,
+        screenRoles,
         ativo,
         funcionarioId,
         equipamentoTitularId,

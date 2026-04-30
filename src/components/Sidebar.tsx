@@ -33,24 +33,40 @@ const iconMap = {
 const permissoesSubitens = [
   {
     key: 'permissoes-cadastradas',
-    label: 'Permissões cadastradas',
+    label: 'Permissoes cadastradas',
     path: '/admin/permissoes/cadastradas',
   },
   {
     key: 'permissoes-vinculos',
-    label: 'Vínculo de permissões',
+    label: 'Vinculo de permissoes',
     path: '/admin/permissoes/vinculos',
   },
 ];
 
+const requisicoesSubitensBase = [
+  {
+    key: 'requisicoes-campo',
+    label: 'Campo',
+    path: '/admin/requisicoes/campo',
+    permission: 'respostas_checklist',
+  },
+  {
+    key: 'requisicoes-administrativo',
+    label: 'Administrativo',
+    path: '/admin/requisicoes/administrativo',
+    permission: 'requisicoes_funcionarios',
+  },
+] as const;
+
 const getSidebarLabel = (permission: string, label: string) => {
-  if (permission === 'funcoes') return 'Funções e Cargos';
+  if (permission === 'funcoes') return 'Funcoes e Cargos';
   return label;
 };
 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const [viewportHeight, setViewportHeight] = useState(window.innerHeight);
   const [submenuPermissoesAberto, setSubmenuPermissoesAberto] = useState(false);
+  const [submenuRequisicoesAberto, setSubmenuRequisicoesAberto] = useState(false);
   const [isMobile, setIsMobile] = useState(
     window.innerWidth < appConfig.layout.mobileBreakpoint
   );
@@ -128,6 +144,90 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     user?.role,
     screens
   );
+  const sidebarScreensSemAgrupados = sidebarScreens.filter(
+    (screen) =>
+      !['respostas_checklist', 'requisicoes_funcionarios'].includes(screen.permission)
+  );
+  const requisicoesSubitens = requisicoesSubitensBase.filter(
+    (subitem) => user?.permissions.includes(subitem.permission) ?? false
+  );
+
+  const renderSubmenu = ({
+    id,
+    label,
+    path,
+    icon: Icon,
+    isOpen,
+    setOpen,
+    items,
+  }: {
+    id: string;
+    label: string;
+    path: string;
+    icon: React.ComponentType<{ style?: React.CSSProperties }>;
+    isOpen: boolean;
+    setOpen: React.Dispatch<React.SetStateAction<boolean>>;
+    items: Array<{ key: string; label: string; path: string }>;
+  }) => {
+    const submenuVisivel = !isMobile && isOpen;
+
+    return (
+      <div
+        key={id}
+        style={{ position: 'relative' }}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+      >
+        <Link to={path} onClick={handleLinkClick} style={linkStyle(path)}>
+          <Icon style={{ marginRight: 10, flexShrink: 0 }} />
+          <span style={{ whiteSpace: 'normal', lineHeight: 1.2, flex: 1 }}>
+            {label}
+          </span>
+          <span
+            style={{
+              marginLeft: 8,
+              fontSize: '0.78rem',
+              opacity: submenuVisivel ? 1 : 0.7,
+              transform: submenuVisivel ? 'rotate(90deg)' : 'rotate(0deg)',
+              transition: 'transform 0.22s ease, opacity 0.22s ease',
+            }}
+          >
+            ▶
+          </span>
+        </Link>
+
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 'calc(100% + 8px)',
+            width: '220px',
+            backgroundColor: appTheme.colors.primarySolid,
+            borderRadius: appTheme.radius.md,
+            padding: '0.5rem',
+            boxShadow: appTheme.shadows.md,
+            border: '1px solid rgba(255,255,255,0.08)',
+            opacity: submenuVisivel ? 1 : 0,
+            pointerEvents: submenuVisivel ? 'auto' : 'none',
+            transform: submenuVisivel ? 'translateX(0)' : 'translateX(-6px)',
+            transition: '0.2s',
+            zIndex: 1001,
+          }}
+        >
+          {items.map((subitem) => (
+            <Link
+              key={subitem.key}
+              to={subitem.path}
+              onClick={handleLinkClick}
+              style={subLinkStyle(subitem.path)}
+            >
+              {subitem.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
@@ -167,12 +267,11 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         </div>
 
         <nav style={{ padding: '0 1rem' }}>
-          {sidebarScreens.map((screen) => {
+          {sidebarScreensSemAgrupados.map((screen) => {
             const Icon = iconMap[screen.icon];
             const label = getSidebarLabel(screen.permission, screen.label);
-            const possuiSubitensPermissoes = screen.permission === 'permissoes';
 
-            if (!possuiSubitensPermissoes) {
+            if (screen.permission !== 'permissoes') {
               return (
                 <Link
                   key={screen.permission}
@@ -186,69 +285,32 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               );
             }
 
-            const submenuVisivel = !isMobile && submenuPermissoesAberto;
-
-            return (
-              <div
-                key={screen.permission}
-                style={{ position: 'relative' }}
-                onMouseEnter={() => setSubmenuPermissoesAberto(true)}
-                onMouseLeave={() => setSubmenuPermissoesAberto(false)}
-              >
-                <Link
-                  to="/admin/permissoes/cadastradas"
-                  onClick={handleLinkClick}
-                  style={linkStyle(screen.path)}
-                >
-                  <Icon style={{ marginRight: 10, flexShrink: 0 }} />
-                  <span style={{ whiteSpace: 'normal', lineHeight: 1.2, flex: 1 }}>
-                    {label}
-                  </span>
-                  <span
-                    style={{
-                      marginLeft: 8,
-                      fontSize: '0.78rem',
-                      opacity: submenuVisivel ? 1 : 0.7,
-                      transform: submenuVisivel ? 'rotate(90deg)' : 'rotate(0deg)',
-                      transition: 'transform 0.22s ease, opacity 0.22s ease',
-                    }}
-                  >
-                    ▶
-                  </span>
-                </Link>
-
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 'calc(100% + 8px)',
-                    width: '220px',
-                    backgroundColor: appTheme.colors.primarySolid,
-                    borderRadius: appTheme.radius.md,
-                    padding: '0.5rem',
-                    boxShadow: appTheme.shadows.md,
-                    border: '1px solid rgba(255,255,255,0.08)',
-                    opacity: submenuVisivel ? 1 : 0,
-                    pointerEvents: submenuVisivel ? 'auto' : 'none',
-                    transform: submenuVisivel ? 'translateX(0)' : 'translateX(-6px)',
-                    transition: '0.2s',
-                    zIndex: 1001,
-                  }}
-                >
-                  {permissoesSubitens.map((subitem) => (
-                    <Link
-                      key={subitem.key}
-                      to={subitem.path}
-                      onClick={handleLinkClick}
-                      style={subLinkStyle(subitem.path)}
-                    >
-                      {subitem.label}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            );
+            return renderSubmenu({
+              id: screen.permission,
+              label,
+              path: '/admin/permissoes/cadastradas',
+              icon: Icon,
+              isOpen: submenuPermissoesAberto,
+              setOpen: setSubmenuPermissoesAberto,
+              items: permissoesSubitens,
+            });
           })}
+
+          {requisicoesSubitens.length > 0
+            ? renderSubmenu({
+                id: 'requisicoes',
+                label: 'Requerimentos',
+                path: requisicoesSubitens[0].path,
+                icon: FaTruck,
+                isOpen: submenuRequisicoesAberto,
+                setOpen: setSubmenuRequisicoesAberto,
+                items: requisicoesSubitens.map((subitem) => ({
+                  key: subitem.key,
+                  label: subitem.label,
+                  path: subitem.path,
+                })),
+              })
+            : null}
         </nav>
       </div>
 

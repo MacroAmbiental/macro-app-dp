@@ -21,7 +21,9 @@ import LegendasAdmin from './pages/admin/LegendasAdmin';
 import RespostasChecklist from './pages/admin/RespostasChecklist';
 import FuncionariosAdmin from './pages/admin/FuncionariosAdmin';
 import FuncoesAdmin from './pages/admin/FuncaoAdmin';
+import RequisicoesFuncionariosAdmin from './pages/admin/RequisicoesFuncionariosAdmin';
 import SetoresAdmin from './pages/admin/SetoresAdmin';
+import VisualizarSolicitacoes from './pages/admin/VisualizarSolicitacoes';
 import PermissoesCadastradasAdmin from './pages/admin/permissoes/PermissoesCadastradasAdmin';
 import PermissoesVinculosAdmin from './pages/admin/permissoes/PermissoesVinculosAdmin';
 
@@ -169,6 +171,26 @@ function AppRoutes() {
           element={
             <ProtectedRoute requiredPermission="funcionarios">
               <FuncionariosAdmin />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/requisicoes"
+          element={<Navigate to="/admin/requisicoes/campo" replace />}
+        />
+        <Route
+          path="/admin/requisicoes/campo"
+          element={
+            <ProtectedRoute requiredPermission="respostas_checklist">
+              <VisualizarSolicitacoes />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/requisicoes/administrativo"
+          element={
+            <ProtectedRoute requiredPermission="requisicoes_funcionarios">
+              <RequisicoesFuncionariosAdmin />
             </ProtectedRoute>
           }
         />

@@ -15,6 +15,7 @@ export type AppPermission =
   | 'dashboard_privado'
   | 'empresas'
   | 'funcionarios'
+  | 'requisicoes_funcionarios'
   | 'permissoes'
   | 'equipamentos'
   | 'funcoes'
@@ -101,6 +102,15 @@ export const DEFAULT_APP_SCREENS: AppScreen[] = [
     label: 'Funcionarios',
     path: '/admin/funcionarios',
     icon: 'users',
+    area: 'private',
+    showInSidebar: true,
+    showInDashboard: true,
+  },
+  {
+    permission: 'requisicoes_funcionarios',
+    label: 'Requisicoes de Funcionarios',
+    path: '/admin/requisicoes-funcionarios',
+    icon: 'clipboard',
     area: 'private',
     showInSidebar: true,
     showInDashboard: true,
@@ -287,6 +297,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, AppPermission[]> = {
     'dashboard_privado',
     'empresas',
     'funcionarios',
+    'requisicoes_funcionarios',
     'permissoes',
     'equipamentos',
     'funcoes',

@@ -8,7 +8,10 @@ import { useCargo } from './useCargo';
 import { useFuncoes } from './useFuncao';
 import { useSetores } from './useSetores';
 import { PermissaoAcesso } from '../types/PermissaoAcesso';
-import { normalizeAccessValue } from '../utils/accessProfiles';
+import {
+  normalizeAccessValue,
+  normalizePermissionRules,
+} from '../utils/accessProfiles';
 
 export interface FuncionarioAcesso {
   id: string;
@@ -196,7 +199,16 @@ export const usePermissoesAcessoData = () => {
   const permissoesDetalhadas = useMemo(
     () =>
       permissoesAcesso.map((permissao) => {
-        const telasLiberadas = normalizarPermissoesEditaveis(permissao.permissoes)
+        const telasLiberadas = normalizePermissionRules(
+          permissao.regrasTelas,
+          permissao.permissoes,
+          permissao.rolePadrao,
+          screens
+        )
+          .filter(
+            (regra) => !PERMISSOES_AUTOMATICAS.includes(regra.permission)
+          )
+          .map((regra) => regra.permission)
           .map(
             (permission) =>
               screens.find((screen) => screen.permission === permission)?.label || permission

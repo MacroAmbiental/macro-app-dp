@@ -7,6 +7,7 @@ export const firestoreCollections = {
   funcionarios: 'funcionarios',
   funcoes: 'funcoes',
   permissoesAcesso: 'permissoes_acesso',
+  requisicoesFuncionarios: 'requisicoes_funcionarios',
   listaSolicitacoes: 'lista_solicitacoes',
   solicitacoes: 'solicitacoes',
   servicos: 'servicos',
